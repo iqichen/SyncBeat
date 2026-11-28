@@ -64,7 +64,21 @@ namespace SyncBeat {
 
         // Bottom floating dock
         Border bottomDock;
-        Button btnPhoneMonitor;
+        Button btnPhoneMonitor, btnSpectrum;
+
+        // Spectrum Color Themes (6 presets including Dynamic Album Cover Sync)
+        static readonly string[] SpectrumThemeNames = { "极光冰蓝", "赛博紫粉", "落日鎏金", "极简霜白", "随封面色", "经典青金" };
+        static readonly Color[][] SpectrumPalettes = {
+            new[] { Color.FromRgb(37, 99, 235), Color.FromRgb(56, 189, 248), Color.FromRgb(186, 230, 253), Color.FromRgb(240, 249, 255) },
+            new[] { Color.FromRgb(56, 189, 248), Color.FromRgb(139, 92, 246), Color.FromRgb(217, 70, 239), Color.FromRgb(244, 114, 182) },
+            new[] { Color.FromRgb(253, 224, 71), Color.FromRgb(251, 146, 60), Color.FromRgb(249, 115, 22), Color.FromRgb(244, 63, 94) },
+            new[] { Color.FromRgb(148, 163, 184), Color.FromRgb(226, 232, 240), Color.FromRgb(248, 250, 252), Color.FromRgb(226, 232, 240) },
+            new[] { Color.FromRgb(99, 102, 241), Color.FromRgb(168, 85, 247), Color.FromRgb(236, 72, 153), Color.FromRgb(129, 140, 248) },
+            new[] { Color.FromRgb(56, 189, 248), Color.FromRgb(94, 234, 212), Color.FromRgb(250, 204, 21), Color.FromRgb(251, 191, 36) }
+        };
+        Color[] dynamicAlbumPalette = new[] {
+            Color.FromRgb(99, 102, 241), Color.FromRgb(168, 85, 247), Color.FromRgb(236, 72, 153), Color.FromRgb(129, 140, 248)
+        };
 
         // State
         LyricsDocument currentLyrics;
@@ -522,6 +536,13 @@ namespace SyncBeat {
             var btnSearchLyr = MakeDockPillBtn("🔍 换歌词", Color.FromArgb(42, 255, 255, 255), Color.FromArgb(78, 255, 255, 255));
             btnSearchLyr.Click += (s, e) => OpenLyricsSearchDialog();
 
+            btnSpectrum = MakeDockPillBtn("🌊 声浪", Color.FromArgb(42, 255, 255, 255), Color.FromArgb(78, 255, 255, 255));
+            btnSpectrum.Click += (s, e) => {
+                config.SpectrumTheme = (config.SpectrumTheme + 1) % SpectrumThemeNames.Length;
+                config.Save(configPath);
+                ApplySpectrumTheme();
+            };
+
             var btnDevices = MakeDockPillBtn("📱 设备", Color.FromArgb(42, 255, 255, 255), Color.FromArgb(78, 255, 255, 255));
             btnDevices.Click += (s, e) => OpenDeviceSwitchDialog();
 
@@ -532,6 +553,7 @@ namespace SyncBeat {
             dockRow.Children.Add(btnResync);
             dockRow.Children.Add(nudgeCapsule);
             dockRow.Children.Add(btnSearchLyr);
+            dockRow.Children.Add(btnSpectrum);
             dockRow.Children.Add(btnDevices);
             dockRow.Children.Add(btnSettings);
 
@@ -543,6 +565,89 @@ namespace SyncBeat {
 
             outerGrid.Children.Add(root);
             Content = outerGrid;
+            ApplySpectrumTheme();
+        }
+
+        static Color SamplePalette(Color[] stops, double t) {
+            if (stops == null || stops.Length == 0) return Color.FromRgb(56, 189, 248);
+            if (stops.Length == 1) return stops[0];
+            double scaled = Math.Max(0.0, Math.Min(1.0, t)) * (stops.Length - 1);
+            int idx = Math.Min(stops.Length - 2, (int)scaled);
+            double f = scaled - idx;
+            Color a = stops[idx], b = stops[idx + 1];
+            return Color.FromArgb(230,
+                (byte)(a.R + (b.R - a.R) * f),
+                (byte)(a.G + (b.G - a.G) * f),
+                (byte)(a.B + (b.B - a.B) * f));
+        }
+
+        void ApplySpectrumTheme() {
+            int idx = Math.Max(0, Math.Min(SpectrumThemeNames.Length - 1, config.SpectrumTheme));
+            Color[] stops = (idx == 4) ? dynamicAlbumPalette : SpectrumPalettes[idx];
+            for (int i = 0; i < SPEC_COUNT; i++) {
+                if (specBars[i] == null) continue;
+                double t = i / (double)(SPEC_COUNT - 1);
+                specBars[i].Fill = new SolidColorBrush(SamplePalette(stops, t));
+            }
+            if (btnSpectrum != null) {
+                btnSpectrum.ToolTip = "声浪色系：" + SpectrumThemeNames[idx] + "（点击切换）";
+            }
+        }
+
+        static Color BoostLuma(byte r, byte g, byte b) {
+            double rf = r / 255.0, gf = g / 255.0, bf = b / 255.0;
+            double max = Math.Max(rf, Math.Max(gf, bf));
+            double min = Math.Min(rf, Math.Min(gf, bf));
+            double avg = (rf + gf + bf) / 3.0;
+            // Boost saturation slightly & lift dark album colors so they glow on dark TV background
+            rf = avg + (rf - avg) * 1.35;
+            gf = avg + (gf - avg) * 1.35;
+            bf = avg + (bf - avg) * 1.35;
+            double peak = Math.Max(0.01, Math.Max(rf, Math.Max(gf, bf)));
+            if (peak < 0.78) {
+                double gain = 0.85 / peak;
+                rf *= gain; gf *= gain; bf *= gain;
+            }
+            return Color.FromRgb(
+                (byte)Math.Max(45, Math.Min(255, (int)(rf * 255))),
+                (byte)Math.Max(45, Math.Min(255, (int)(gf * 255))),
+                (byte)Math.Max(45, Math.Min(255, (int)(bf * 255))));
+        }
+
+        static Color[] ExtractAlbumPalette(BitmapSource src) {
+            try {
+                if (src == null) return null;
+                var fmt = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                int w = fmt.PixelWidth, h = fmt.PixelHeight;
+                if (w < 4 || h < 4) return null;
+                int stride = w * 4;
+                byte[] px = new byte[h * stride];
+                fmt.CopyPixels(px, stride, 0);
+
+                // Split image into 4 vertical quarters -> sample vibrant representative colors
+                var result = new Color[4];
+                for (int q = 0; q < 4; q++) {
+                    double sumR = 0, sumG = 0, sumB = 0, sumW = 0;
+                    int x0 = (w * q) / 4, x1 = (w * (q + 1)) / 4;
+                    int stepX = Math.Max(1, (x1 - x0) / 10);
+                    int stepY = Math.Max(1, h / 16);
+                    for (int y = 0; y < h; y += stepY) {
+                        int row = y * stride;
+                        for (int x = x0; x < x1; x += stepX) {
+                            int off = row + x * 4;
+                            byte b = px[off], g = px[off + 1], r = px[off + 2];
+                            int mx = Math.Max(r, Math.Max(g, b));
+                            int mn = Math.Min(r, Math.Min(g, b));
+                            double sat = (mx > 0) ? (double)(mx - mn) / mx : 0.0;
+                            double wt = 0.15 + sat * sat * 2.5 + (mx / 255.0) * 0.5;
+                            sumR += r * wt; sumG += g * wt; sumB += b * wt; sumW += wt;
+                        }
+                    }
+                    if (sumW > 0) result[q] = BoostLuma((byte)(sumR / sumW), (byte)(sumG / sumW), (byte)(sumB / sumW));
+                    else result[q] = Color.FromRgb(56, 189, 248);
+                }
+                return result;
+            } catch { return null; }
         }
 
         TextBlock MakeLyricText(double size, byte alpha, double bottomMargin) {
@@ -777,6 +882,11 @@ namespace SyncBeat {
                     if (cov != null) {
                         coverArtBrush.ImageSource = cov;
                         imgAmbientBg.Source = cov;
+                        var extracted = ExtractAlbumPalette(cov);
+                        if (extracted != null) {
+                            dynamicAlbumPalette = extracted;
+                            if (config.SpectrumTheme == 4) ApplySpectrumTheme();
+                        }
                     }
                 } else {
                     lblCoverArtist.Text = "未找到歌词，可点「换歌词」搜索";

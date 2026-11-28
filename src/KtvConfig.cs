@@ -11,6 +11,7 @@ namespace SyncBeat {
         public double LyricOffsetMs = 150.0; // TV video lead offset V (ms)
         public string LastAddress = "";      // Phone Wi-Fi ADB IP:port
         public bool MirrorVideo = false;     // Default false: 4K native lyrics + scrcpy --no-video
+        public int SpectrumTheme = 0;        // 0=Ice, 1=Cyber, 2=Sunset, 3=Frost, 4=AlbumSync, 5=CyanGold
 
         public static SyncBeatConfig Load(string path, string legacyPath = null) {
             var cfg = new SyncBeatConfig();
@@ -25,6 +26,7 @@ namespace SyncBeat {
                     if (dict.ContainsKey("lyric_offset_ms")) cfg.LyricOffsetMs = Clamp(Convert.ToDouble(dict["lyric_offset_ms"], CultureInfo.InvariantCulture), -5000, 5000);
                     if (dict.ContainsKey("last_address") && dict["last_address"] != null) cfg.LastAddress = dict["last_address"].ToString();
                     if (dict.ContainsKey("mirror_video")) cfg.MirrorVideo = Convert.ToBoolean(dict["mirror_video"]);
+                    if (dict.ContainsKey("spectrum_theme")) cfg.SpectrumTheme = Math.Max(0, Math.Min(5, Convert.ToInt32(dict["spectrum_theme"], CultureInfo.InvariantCulture)));
                 }
             } catch {}
             return cfg;
@@ -33,8 +35,8 @@ namespace SyncBeat {
         public void Save(string path) {
             try {
                 string json = string.Format(CultureInfo.InvariantCulture,
-                    "{{\r\n  \"lead_ms\": {0:F1},\r\n  \"lyric_offset_ms\": {1:F1},\r\n  \"last_address\": \"{2}\",\r\n  \"mirror_video\": {3}\r\n}}\r\n",
-                    LeadMs, LyricOffsetMs, EscapeJson(LastAddress ?? ""), MirrorVideo ? "true" : "false");
+                    "{{\r\n  \"lead_ms\": {0:F1},\r\n  \"lyric_offset_ms\": {1:F1},\r\n  \"last_address\": \"{2}\",\r\n  \"mirror_video\": {3},\r\n  \"spectrum_theme\": {4}\r\n}}\r\n",
+                    LeadMs, LyricOffsetMs, EscapeJson(LastAddress ?? ""), MirrorVideo ? "true" : "false", SpectrumTheme);
                 File.WriteAllText(path, json, new UTF8Encoding(false));
             } catch {}
         }
