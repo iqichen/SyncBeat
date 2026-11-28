@@ -332,22 +332,22 @@ namespace SyncBeat {
             Grid.SetRow(topBar, 0);
             root.Children.Add(topBar);
 
-            // --- CENTER SPLIT STAGE: 35% Left (Album Art + Live Spectrum) | 65% Right (Big Airy 4K Lyrics) ---
-            var splitStage = new Grid { Margin = new Thickness(44, 6, 44, 6) };
-            splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(35, GridUnitType.Star) });
-            splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(65, GridUnitType.Star) });
+            // --- CENTER SPLIT STAGE: 44% Left (Vertically Centered Album Cover) | 56% Right (Airy Lyrics + Bottom-Right Spectrum) ---
+            var splitStage = new Grid { Margin = new Thickness(64, 6, 48, 6) };
+            splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44, GridUnitType.Star) });
+            splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56, GridUnitType.Star) });
 
-            // LEFT COLUMN: Album Cover + Title/Artist + 24-Bar Live Spectrum
+            // LEFT COLUMN: Album Cover + Title/Artist (Shifted slightly right, cleanly vertically centered)
             var albumCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 0, 12, 0)
+                Margin = new Thickness(36, 0, 12, 0)
             };
 
             coverArtBrush = new ImageBrush { ImageSource = defaultLogoImg, Stretch = Stretch.UniformToFill };
             RenderOptions.SetBitmapScalingMode(coverArtBrush, BitmapScalingMode.HighQuality);
             var coverCard = new Border {
-                Width = 296, Height = 296,
+                Width = 316, Height = 316,
                 CornerRadius = new CornerRadius(22),
                 Background = coverArtBrush,
                 BorderBrush = new SolidColorBrush(Color.FromArgb(72, 255, 255, 255)),
@@ -357,61 +357,42 @@ namespace SyncBeat {
             albumCol.Children.Add(coverCard);
 
             lblCoverTitle = new TextBlock {
-                Text = "等待播放", FontSize = 23, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
+                Text = "等待播放", FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
                 TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 320, Margin = new Thickness(0, 18, 0, 4)
+                MaxWidth = 340, Margin = new Thickness(0, 20, 0, 4)
             };
             lblCoverArtist = new TextBlock {
                 Text = "QQ音乐提前 3~5 秒播 · 全民K歌跟唱", FontSize = 15,
                 Foreground = new SolidColorBrush(Color.FromArgb(195, 203, 213, 225)),
                 TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 320, Margin = new Thickness(0, 0, 0, 18)
+                MaxWidth = 340, Margin = new Thickness(0, 0, 0, 0)
             };
             albumCol.Children.Add(lblCoverTitle);
             albumCol.Children.Add(lblCoverArtist);
 
-            // 24-Bar Live Spectrum Visualizer (296px wide = matches album cover width cleanly!)
-            var specPanel = new StackPanel {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Height = 52
-            };
-            for (int i = 0; i < 24; i++) {
-                double t = i / 23.0;
-                byte cr = (byte)(56 + (251 - 56) * t);
-                byte cg = (byte)(189 + (191 - 189) * t);
-                byte cb = (byte)(248 + (36 - 248) * t);
-                var bar = new Rectangle {
-                    Width = 8.5, Height = 5, RadiusX = 4.2, RadiusY = 4.2,
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    Margin = new Thickness(1.9, 0, 1.9, 0),
-                    Fill = new SolidColorBrush(Color.FromArgb(230, cr, cg, cb))
-                };
-                specBars[i] = bar;
-                specPanel.Children.Add(bar);
-            }
-            albumCol.Children.Add(specPanel);
-
             Grid.SetColumn(albumCol, 0);
             splitStage.Children.Add(albumCol);
 
-            // RIGHT COLUMN: Big Airy Living-Room KTV Lyrics Stream (Anchored Upper-Middle, Filling Full Right Stage)
+            // RIGHT COLUMN: Top/Middle = Spacious Lyrics (shifted right) | Bottom = 24-Bar Live Spectrum
+            var rightStage = new Grid { Margin = new Thickness(54, 0, 12, 0) };
+            rightStage.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            rightStage.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
             var lyrCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                Margin = new Thickness(38, 0, 8, 12)
+                Margin = new Thickness(0, 0, 0, 12)
             };
 
             lblCountdown = new TextBlock {
                 Text = "", FontSize = 24, FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
-                Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed
+                Margin = new Thickness(0, 0, 0, 18), Visibility = Visibility.Collapsed
             };
             lyrCol.Children.Add(lblCountdown);
 
-            lblPrev2 = MakeLyricText(24, 58, 18);
-            lblPrev1 = MakeLyricText(32, 128, 26);
+            lblPrev2 = MakeLyricText(22, 55, 22);
+            lblPrev1 = MakeLyricText(32, 130, 34);
 
             sweepStopA = new GradientStop(Color.FromRgb(56, 239, 255), 0.0);
             sweepStopB = new GradientStop(Color.FromRgb(248, 250, 252), 0.02);
@@ -423,29 +404,55 @@ namespace SyncBeat {
 
             lblCurrLine = new TextBlock {
                 Text = "先在 QQ音乐 点播歌曲（早 3~5 秒）",
-                FontSize = 62, FontWeight = FontWeights.Bold, Foreground = sweepBrush,
+                FontSize = 58, FontWeight = FontWeights.Bold, Foreground = sweepBrush,
                 TextAlignment = TextAlignment.Left, TextWrapping = TextWrapping.Wrap,
-                LineHeight = 76,
-                Margin = new Thickness(0, 0, 0, 30),
+                LineHeight = 72,
+                Margin = new Thickness(0, 0, 0, 38),
                 Effect = new DropShadowEffect { Color = Color.FromRgb(14, 165, 233), BlurRadius = 26, ShadowDepth = 0, Opacity = 0.58 }
             };
 
-            lblNext1 = MakeLyricText(38, 220, 26);
+            lblNext1 = MakeLyricText(36, 220, 32);
             SetLyricSlot(lblNext1, "再点手机或平板全民K歌，自动锁相即刻开唱");
-            lblNext2 = MakeLyricText(31, 150, 22);
-            lblNext3 = MakeLyricText(26, 95, 18);
-            lblNext4 = MakeLyricText(22, 52, 0);
+            lblNext2 = MakeLyricText(30, 150, 28);
+            lblNext3 = MakeLyricText(25, 95, 0);
+            lblNext4 = MakeLyricText(20, 50, 0);
 
-            lyrCol.Children.Add(lblPrev2);
             lyrCol.Children.Add(lblPrev1);
             lyrCol.Children.Add(lblCurrLine);
             lyrCol.Children.Add(lblNext1);
             lyrCol.Children.Add(lblNext2);
             lyrCol.Children.Add(lblNext3);
-            lyrCol.Children.Add(lblNext4);
 
-            Grid.SetColumn(lyrCol, 1);
-            splitStage.Children.Add(lyrCol);
+            Grid.SetRow(lyrCol, 0);
+            rightStage.Children.Add(lyrCol);
+
+            // 24-Bar Live Spectrum Visualizer at Bottom of Right Column
+            var specPanel = new StackPanel {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Height = 54,
+                Margin = new Thickness(0, 4, 0, 10)
+            };
+            for (int i = 0; i < 24; i++) {
+                double t = i / 23.0;
+                byte cr = (byte)(56 + (251 - 56) * t);
+                byte cg = (byte)(189 + (191 - 189) * t);
+                byte cb = (byte)(248 + (36 - 248) * t);
+                var bar = new Rectangle {
+                    Width = 11, Height = 5, RadiusX = 5, RadiusY = 5,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(3.5, 0, 3.5, 0),
+                    Fill = new SolidColorBrush(Color.FromArgb(230, cr, cg, cb))
+                };
+                specBars[i] = bar;
+                specPanel.Children.Add(bar);
+            }
+            Grid.SetRow(specPanel, 1);
+            rightStage.Children.Add(specPanel);
+
+            Grid.SetColumn(rightStage, 1);
+            splitStage.Children.Add(rightStage);
 
             Grid.SetRow(splitStage, 1);
             root.Children.Add(splitStage);
