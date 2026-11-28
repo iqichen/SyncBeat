@@ -1,0 +1,11 @@
+# Compiled binaries & runtime artifacts
+*.exe
+*.pdb
+*.log
+
+# Personal configuration (contains local LAN IP) & cached lyrics
+*_config.json
+lyrics_cache/
+
+# External scrcpy binary if placed inside repo
+scrcpy/
