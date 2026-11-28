@@ -45,9 +45,10 @@ namespace SyncBeat {
         BitmapImage defaultLogoImg;
         TextBlock lblCoverTitle, lblCoverArtist;
 
-        // 48-Bar Full-Width Live Audio Spectrum Visualizer
-        readonly Rectangle[] specBars = new Rectangle[48];
-        readonly float[] specBuf = new float[24];
+        // 144-Bar High-Density Full-Width Live Audio Spectrum Visualizer (3x density!)
+        const int SPEC_COUNT = 144;
+        readonly Rectangle[] specBars = new Rectangle[SPEC_COUNT];
+        readonly float[] specBuf = new float[SPEC_COUNT];
 
         // Top bar elements
         Border topBar, statusPill, phonePill;
@@ -433,18 +434,18 @@ namespace SyncBeat {
             Grid.SetRow(splitStage, 1);
             root.Children.Add(splitStage);
 
-            // --- FULL-WIDTH 48-BAR LIVE AUDIO SPECTRUM (Left to Right across the whole screen!) ---
+            // --- FULL-WIDTH 144-BAR HIGH-DENSITY LIVE AUDIO SPECTRUM (3x density!) ---
             var specGrid = new System.Windows.Controls.Primitives.UniformGrid {
-                Rows = 1, Columns = 48, Height = 52,
+                Rows = 1, Columns = SPEC_COUNT, Height = 52,
                 Margin = new Thickness(32, 0, 32, 8)
             };
-            for (int i = 0; i < 48; i++) {
-                double t = i / 47.0;
+            for (int i = 0; i < SPEC_COUNT; i++) {
+                double t = i / (double)(SPEC_COUNT - 1);
                 byte cr = (byte)(56 + (251 - 56) * t);
                 byte cg = (byte)(189 + (191 - 189) * t);
                 byte cb = (byte)(248 + (36 - 248) * t);
                 var bar = new Rectangle {
-                    Width = 10, Height = 5, RadiusX = 5, RadiusY = 5,
+                    Width = 4.5, Height = 4, RadiusX = 2.25, RadiusY = 2.25,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Bottom,
                     Fill = new SolidColorBrush(Color.FromArgb(225, cr, cg, cb))
@@ -646,15 +647,10 @@ namespace SyncBeat {
         void OnRenderFrame(object sender, EventArgs e) {
             var snap = engine.GetSnapshot();
 
-            // Update 48-Bar Full-Width 60fps Live Audio Spectrum Visualizer
-            engine.GetLiveSpectrum24(specBuf);
-            for (int i = 0; i < 48; i++) {
-                float pos = i * 23.0f / 47.0f;
-                int lo = (int)pos;
-                int hi = Math.Min(23, lo + 1);
-                float f = pos - lo;
-                float val = specBuf[lo] * (1.0f - f) + specBuf[hi] * f;
-                specBars[i].Height = 5.0 + val * 47.0;
+            // Update 144-Bar High-Density Full-Width 60fps Live Audio Spectrum Visualizer
+            engine.GetLiveSpectrum(specBuf);
+            for (int i = 0; i < SPEC_COUNT; i++) {
+                specBars[i].Height = 4.0 + specBuf[i] * 48.0;
             }
 
             if (snap.State == "LOCKED") {

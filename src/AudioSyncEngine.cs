@@ -630,29 +630,27 @@ namespace SyncBeat {
         double qqLastWallTime = 0, phLastWallTime = 0;
         FeatureStream qqFeature, phFeature;
 
-        // Live 60fps spectrum buffer fed directly from TV output audio (24 bars)
+        // Live 60fps high-res spectrum buffer fed directly from TV output audio (72 real FFT bins)
         const int VIS_N = 512;
+        const int VIS_BINS = 72;
         readonly float[] visRing = new float[VIS_N];
         int visWritePos = 0;
         readonly double[] visRe = new double[VIS_N], visIm = new double[VIS_N];
-        readonly float[] visSmooth = new float[24];
-        static readonly int[] VisBinEdges = BuildVisBinEdges();
+        readonly float[] visSmooth = new float[VIS_BINS];
+        static readonly double[] VisBinPos = BuildVisBinPos();
 
-        static int[] BuildVisBinEdges() {
-            // 24 log-spaced bands from 50Hz to 11000Hz at 48kHz (512-pt FFT -> bin = hz * 512 / 48000)
-            int[] edges = new int[25];
-            double fMin = 55.0, fMax = 11000.0;
-            for (int i = 0; i <= 24; i++) {
-                double f = fMin * Math.Pow(fMax / fMin, i / 24.0);
-                int b = (int)Math.Round(f * VIS_N / SR);
-                edges[i] = Math.Max(1, Math.Min(VIS_N / 2, b));
-                if (i > 0 && edges[i] <= edges[i - 1]) edges[i] = Math.Min(VIS_N / 2, edges[i - 1] + 1);
+        static double[] BuildVisBinPos() {
+            double[] pos = new double[VIS_BINS];
+            double fMin = 50.0, fMax = 12000.0;
+            for (int i = 0; i < VIS_BINS; i++) {
+                double f = fMin * Math.Pow(fMax / fMin, i / (double)(VIS_BINS - 1));
+                pos[i] = Math.Max(1.0, Math.Min(VIS_N / 2 - 2.0, f * VIS_N / SR));
             }
-            return edges;
+            return pos;
         }
 
-        public void GetLiveSpectrum24(float[] dst24) {
-            if (dst24 == null || dst24.Length < 24) return;
+        public void GetLiveSpectrum(float[] dst) {
+            if (dst == null || dst.Length == 0) return;
             int wp = Volatile.Read(ref visWritePos);
             for (int i = 0; i < VIS_N; i++) {
                 float s = visRing[(wp + i) & (VIS_N - 1)];
@@ -660,17 +658,25 @@ namespace SyncBeat {
                 visIm[i] = 0.0;
             }
             Fft(visRe, visIm, VIS_N, false);
-            for (int b = 0; b < 24; b++) {
-                int lo = VisBinEdges[b], hi = Math.Max(lo + 1, VisBinEdges[b + 1]);
-                double p = 0;
-                for (int k = lo; k < hi; k++) p += visRe[k] * visRe[k] + visIm[k] * visIm[k];
-                double mag = Math.Sqrt(p / (hi - lo));
-                // Map log magnitude smoothly to [0..1]
+            for (int b = 0; b < VIS_BINS; b++) {
+                double p = VisBinPos[b];
+                int k0 = (int)p;
+                double f = p - k0;
+                double m0 = Math.Sqrt(visRe[k0] * visRe[k0] + visIm[k0] * visIm[k0]);
+                double m1 = Math.Sqrt(visRe[k0 + 1] * visRe[k0 + 1] + visIm[k0 + 1] * visIm[k0 + 1]);
+                double mag = m0 * (1.0 - f) + m1 * f;
                 float norm = (float)Math.Max(0.0, Math.Min(1.0, (Math.Log10(1e-4 + mag) + 2.3) / 2.6));
                 visSmooth[b] = (norm > visSmooth[b])
                     ? (visSmooth[b] * 0.45f + norm * 0.55f)
                     : (visSmooth[b] * 0.84f + norm * 0.16f);
-                dst24[b] = visSmooth[b];
+            }
+            int n = dst.Length;
+            for (int i = 0; i < n; i++) {
+                float idx = (n > 1) ? (i * (VIS_BINS - 1.0f) / (n - 1.0f)) : 0f;
+                int lo = (int)idx;
+                int hi = Math.Min(VIS_BINS - 1, lo + 1);
+                float frac = idx - lo;
+                dst[i] = visSmooth[lo] * (1.0f - frac) + visSmooth[hi] * frac;
             }
         }
 
