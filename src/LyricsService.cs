@@ -29,6 +29,7 @@ namespace SyncBeat {
         public string Title;
         public string Artist;
         public string Source;
+        public string CoverPath;
         public double DurationSec;
         public List<LyricLine> Lines = new List<LyricLine>();
     }
@@ -76,34 +77,87 @@ namespace SyncBeat {
             string safeName = SanitizeFile(clean);
             string yrcCache = Path.Combine(cacheDir, safeName + ".yrc");
             string lrcCache = Path.Combine(cacheDir, safeName + ".lrc");
+            string coverCache = Path.Combine(cacheDir, safeName + ".jpg");
 
             if (!forceRefresh) {
+                LyricsDocument cached = null;
                 if (File.Exists(yrcCache)) {
                     var doc = ParseYrc(File.ReadAllText(yrcCache, Encoding.UTF8), clean, "本地缓存(逐字)");
-                    if (doc.Lines.Count > 0) return doc;
+                    if (doc.Lines.Count > 0) cached = doc;
                 }
-                if (File.Exists(lrcCache)) {
+                if (cached == null && File.Exists(lrcCache)) {
                     var doc = ParseLrc(File.ReadAllText(lrcCache, Encoding.UTF8), clean, "本地缓存");
-                    if (doc.Lines.Count > 0) return doc;
+                    if (doc.Lines.Count > 0) cached = doc;
+                }
+                if (cached != null) {
+                    if (File.Exists(coverCache)) {
+                        cached.CoverPath = coverCache;
+                        return cached;
+                    }
+                    // Cached lyrics exist from earlier version without cover -> fetch cover only!
+                    try {
+                        string fetched = await FetchCoverOnlyAsync(clean, coverCache);
+                        if (!string.IsNullOrEmpty(fetched)) cached.CoverPath = fetched;
+                    } catch {}
+                    return cached;
                 }
             }
 
-            // 1. Primary: QQ Music Official Public API (100% same timeline as QQ Music audio!)
+            // 1. Primary: QQ Music Official Public API (100% same timeline as QQ Music audio + 800x800 cover!)
             try {
-                var qqDoc = await FetchFromQqMusicAsync(clean, lrcCache);
+                var qqDoc = await FetchFromQqMusicAsync(clean, lrcCache, coverCache);
                 if (qqDoc != null && qqDoc.Lines.Count > 0) return qqDoc;
             } catch {}
 
-            // 2. Fallback: NetEase Cloud Music API (supports word-by-word YRC + LRC)
+            // 2. Fallback: NetEase Cloud Music API (supports word-by-word YRC + LRC + 800x800 cover)
             try {
-                var neDoc = await FetchFromNetEaseAsync(clean, yrcCache, lrcCache);
+                var neDoc = await FetchFromNetEaseAsync(clean, yrcCache, lrcCache, coverCache);
                 if (neDoc != null && neDoc.Lines.Count > 0) return neDoc;
             } catch {}
 
             return null;
         }
 
-        async Task<LyricsDocument> FetchFromQqMusicAsync(string query, string lrcCache) {
+        async Task<string> DownloadImageAsync(string url, string savePath) {
+            if (string.IsNullOrWhiteSpace(url)) return null;
+            try {
+                var bytes = await http.GetByteArrayAsync(url);
+                if (bytes != null && bytes.Length > 2048) {
+                    File.WriteAllBytes(savePath, bytes);
+                    return savePath;
+                }
+            } catch {}
+            return null;
+        }
+
+        async Task<string> FetchCoverOnlyAsync(string query, string coverCache) {
+            try {
+                string searchUrl = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=1&w=" + Uri.EscapeDataString(query) + "&format=json";
+                var req = new HttpRequestMessage(HttpMethod.Get, searchUrl);
+                req.Headers.Referrer = new Uri("https://y.qq.com/");
+                var resp = await http.SendAsync(req);
+                if (resp.IsSuccessStatusCode) {
+                    var ser = new JavaScriptSerializer();
+                    var root = ser.Deserialize<Dictionary<string, object>>(await resp.Content.ReadAsStringAsync());
+                    var data = root != null && root.ContainsKey("data") ? root["data"] as Dictionary<string, object> : null;
+                    var songObj = data != null && data.ContainsKey("song") ? data["song"] as Dictionary<string, object> : null;
+                    var list = songObj != null && songObj.ContainsKey("list") ? songObj["list"] as IList : null;
+                    if (list != null && list.Count > 0 && list[0] is Dictionary<string, object>) {
+                        var first = (Dictionary<string, object>)list[0];
+                        if (first.ContainsKey("albummid") && first["albummid"] != null) {
+                            string amid = first["albummid"].ToString();
+                            if (!string.IsNullOrWhiteSpace(amid)) {
+                                string ok = await DownloadImageAsync("https://y.gtimg.cn/music/photo_new/T002R800x800M000" + amid + ".jpg", coverCache);
+                                if (ok != null) return ok;
+                            }
+                        }
+                    }
+                }
+            } catch {}
+            return null;
+        }
+
+        async Task<LyricsDocument> FetchFromQqMusicAsync(string query, string lrcCache, string coverCache) {
             string searchUrl = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=3&w=" + Uri.EscapeDataString(query) + "&format=json";
             var req1 = new HttpRequestMessage(HttpMethod.Get, searchUrl);
             req1.Headers.Referrer = new Uri("https://y.qq.com/");
@@ -121,6 +175,7 @@ namespace SyncBeat {
             var first = list[0] as Dictionary<string, object>;
             if (first == null || !first.ContainsKey("songmid")) return null;
             string mid = first["songmid"].ToString();
+            string albumMid = first.ContainsKey("albummid") && first["albummid"] != null ? first["albummid"].ToString() : "";
             string songName = first.ContainsKey("songname") ? first["songname"].ToString() : query;
             double dur = first.ContainsKey("interval") ? Convert.ToDouble(first["interval"]) : 0;
             string artist = "";
@@ -149,10 +204,13 @@ namespace SyncBeat {
             doc.Title = songName;
             doc.Artist = artist;
             if (dur > 0) doc.DurationSec = dur;
+            if (!string.IsNullOrWhiteSpace(albumMid)) {
+                doc.CoverPath = await DownloadImageAsync("https://y.gtimg.cn/music/photo_new/T002R800x800M000" + albumMid + ".jpg", coverCache);
+            }
             return doc;
         }
 
-        async Task<LyricsDocument> FetchFromNetEaseAsync(string query, string yrcCache, string lrcCache) {
+        async Task<LyricsDocument> FetchFromNetEaseAsync(string query, string yrcCache, string lrcCache, string coverCache) {
             var req1 = new HttpRequestMessage(HttpMethod.Post, "https://music.163.com/api/cloudsearch/pc");
             req1.Headers.Referrer = new Uri("https://music.163.com/");
             req1.Content = new StringContent("s=" + Uri.EscapeDataString(query) + "&type=1&limit=3", Encoding.UTF8, "application/x-www-form-urlencoded");
@@ -171,6 +229,11 @@ namespace SyncBeat {
             string id = first["id"].ToString();
             string songName = first.ContainsKey("name") ? first["name"].ToString() : query;
             double dur = first.ContainsKey("dt") ? Convert.ToDouble(first["dt"]) / 1000.0 : 0;
+            string picUrl = "";
+            if (first.ContainsKey("al") && first["al"] is Dictionary<string, object>) {
+                var al = (Dictionary<string, object>)first["al"];
+                if (al.ContainsKey("picUrl") && al["picUrl"] != null) picUrl = al["picUrl"].ToString() + "?param=800y800";
+            }
             string artist = "";
             if (first.ContainsKey("ar") && first["ar"] is IList) {
                 var ars = (IList)first["ar"];
@@ -189,32 +252,34 @@ namespace SyncBeat {
             var lRoot = ser.Deserialize<Dictionary<string, object>>(lJson);
             if (lRoot == null) return null;
 
-            // Prefer word-by-word YRC if available
+            LyricsDocument doc = null;
             if (lRoot.ContainsKey("yrc") && lRoot["yrc"] is Dictionary<string, object>) {
                 var yrcObj = (Dictionary<string, object>)lRoot["yrc"];
                 if (yrcObj.ContainsKey("lyric") && yrcObj["lyric"] != null) {
                     string rawYrc = yrcObj["lyric"].ToString();
-                    var doc = ParseYrc(rawYrc, query, "网易云逐字歌词");
-                    if (doc.Lines.Count > 0) {
+                    var d = ParseYrc(rawYrc, query, "网易云逐字歌词");
+                    if (d.Lines.Count > 0) {
                         try { File.WriteAllText(yrcCache, rawYrc, new UTF8Encoding(false)); } catch {}
-                        doc.Title = songName; doc.Artist = artist; if (dur > 0) doc.DurationSec = dur;
-                        return doc;
+                        doc = d;
                     }
                 }
             }
-            if (lRoot.ContainsKey("lrc") && lRoot["lrc"] is Dictionary<string, object>) {
+            if (doc == null && lRoot.ContainsKey("lrc") && lRoot["lrc"] is Dictionary<string, object>) {
                 var lrcObj = (Dictionary<string, object>)lRoot["lrc"];
                 if (lrcObj.ContainsKey("lyric") && lrcObj["lyric"] != null) {
                     string rawLrc = lrcObj["lyric"].ToString();
-                    var doc = ParseLrc(rawLrc, query, "网易云歌词");
-                    if (doc.Lines.Count > 0) {
+                    var d = ParseLrc(rawLrc, query, "网易云歌词");
+                    if (d.Lines.Count > 0) {
                         try { File.WriteAllText(lrcCache, rawLrc, new UTF8Encoding(false)); } catch {}
-                        doc.Title = songName; doc.Artist = artist; if (dur > 0) doc.DurationSec = dur;
-                        return doc;
+                        doc = d;
                     }
                 }
             }
-            return null;
+            if (doc != null) {
+                doc.Title = songName; doc.Artist = artist; if (dur > 0) doc.DurationSec = dur;
+                if (!string.IsNullOrWhiteSpace(picUrl)) doc.CoverPath = await DownloadImageAsync(picUrl, coverCache);
+            }
+            return doc;
         }
 
         public static LyricsDocument ParseLrc(string raw, string query, string source) {
