@@ -987,11 +987,23 @@ namespace SyncBeat {
                 return;
             }
 
-            // 6. Interlude Countdown (long >= 6s musical break before next lyric line!)
+            // 6. Interlude Countdown (only for real >= 8s instrumental breaks AFTER current line finishes singing!)
             if (activeIdx + 1 < lines.Count) {
-                double gap = lines[activeIdx + 1].StartSec - lines[activeIdx].StartSec;
-                double rem = lines[activeIdx + 1].StartSec - displaySec;
-                if (snap.IsPlayingAudio && gap >= 6.0 && rem > 0.05 && rem <= 3.5) {
+                var curLine = lines[activeIdx];
+                var nextLine = lines[activeIdx + 1];
+                double rem = nextLine.StartSec - displaySec;
+                double sungEnd;
+                bool isRealInterlude;
+                if (curLine.Words != null && curLine.Words.Count > 0) {
+                    sungEnd = curLine.Words[curLine.Words.Count - 1].EndSec;
+                    isRealInterlude = (nextLine.StartSec - sungEnd) >= 8.0;
+                } else {
+                    double estSingDur = Math.Max(4.0, Math.Min(9.0, curLine.Text.Length * 0.48));
+                    sungEnd = curLine.StartSec + estSingDur;
+                    double startGap = nextLine.StartSec - curLine.StartSec;
+                    isRealInterlude = (startGap >= 12.0 && (nextLine.StartSec - sungEnd) >= 8.0);
+                }
+                if (snap.IsPlayingAudio && isRealInterlude && displaySec >= sungEnd && rem > 0.05 && rem <= 3.5) {
                     int dots = Math.Min(3, Math.Max(1, (int)Math.Ceiling(rem)));
                     lblCountdown.Text = "间奏倒计时  " + new string('●', dots) + "  " + dots;
                     lblCountdown.Visibility = Visibility.Visible;
