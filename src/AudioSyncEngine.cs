@@ -22,6 +22,7 @@ namespace SyncBeat {
         public double Corr;
         public int ManualMode;     // 0=Auto, 1=QQDirect, 2=PhoneOn
         public double SongTimeSec; // Exact audio time currently playing to TV speakers
+        public double SongTimeNudgeSec;
         public bool IsPlayingAudio;
     }
 
@@ -734,8 +735,35 @@ namespace SyncBeat {
 
         public void ForceResync() { forceResync = true; }
 
-        public void NudgeSongTime(double deltaSec) {
-            lock (cfgLock) { songTimeNudgeSec += deltaSec; }
+        public double NudgeSongTime(double deltaSec) {
+            lock (cfgLock) {
+                songTimeNudgeSec = Math.Max(-30.0, Math.Min(30.0, songTimeNudgeSec + deltaSec));
+                return songTimeNudgeSec;
+            }
+        }
+
+        public void SetSongTimeNudge(double sec) {
+            lock (cfgLock) {
+                songTimeNudgeSec = Math.Max(-30.0, Math.Min(30.0, sec));
+            }
+        }
+
+        public double GetSongTimeNudge() {
+            lock (cfgLock) { return songTimeNudgeSec; }
+        }
+
+        public void SyncToExternalTime(double mediaPosSec, bool isPlaying) {
+            if (mediaPosSec < 0.0 || double.IsNaN(mediaPosSec) || double.IsInfinity(mediaPosSec)) return;
+            lock (playLock) {
+                long wf = Interlocked.Read(ref qqWriteFrames);
+                long expectedStart = wf - (long)Math.Round(mediaPosSec * SR);
+                double diffSec = Math.Abs((expectedStart - qqSongStartFrame) / (double)SR);
+                // Keep sample-accurate 48kHz clock during smooth playback; snap immediately on seek/pause/mid-song start
+                if (!isPlaying || diffSec > 0.35) {
+                    qqSongStartFrame = expectedStart;
+                    if (sw != null) qqSongStartWallTime = sw.Elapsed.TotalSeconds;
+                }
+            }
         }
 
         public void ResetSongClock() {
@@ -747,17 +775,16 @@ namespace SyncBeat {
         }
 
         // Called immediately when QQMusic's song title changes so back-to-back song switches always reset 0:00 accurately!
-        public void NotifySongChanged() {
+        public void NotifySongChanged(double savedOffsetSec = 0.0) {
             if (sw == null) return;
             double now = sw.Elapsed.TotalSeconds;
             lock (playLock) {
-                // Only reset if capture thread hasn't already marked a fresh audio start in the last 1.5s
                 if (now - qqSongStartWallTime > 1.5) {
-                    qqSongStartFrame = Math.Max(0, Interlocked.Read(ref qqWriteFrames) - (long)(0.15 * SR));
+                    qqSongStartFrame = Interlocked.Read(ref qqWriteFrames) - (long)(0.15 * SR);
                     qqSongStartWallTime = now;
                 }
             }
-            lock (cfgLock) { songTimeNudgeSec = 0.0; }
+            lock (cfgLock) { songTimeNudgeSec = Math.Max(-30.0, Math.Min(30.0, savedOffsetSec)); }
         }
 
         public EngineSnapshot GetSnapshot() {
@@ -789,6 +816,7 @@ namespace SyncBeat {
                 Corr = lastCorr,
                 ManualMode = manualMode,
                 SongTimeSec = songSec,
+                SongTimeNudgeSec = nudge,
                 IsPlayingAudio = playing
             };
         }
@@ -1079,7 +1107,6 @@ namespace SyncBeat {
                                         if (peak >= ACTIVE_RMS_THRES * 0.5f) {
                                             if (qqWasSilent && (nowSec - qqSilentSince) > 0.6) {
                                                 lock (playLock) { qqSongStartFrame = wf; qqSongStartWallTime = nowSec; }
-                                                lock (cfgLock) { songTimeNudgeSec = 0.0; }
                                             }
                                             qqWasSilent = false;
                                         } else if (!qqWasSilent) {
@@ -1101,7 +1128,7 @@ namespace SyncBeat {
                             }
                             cap.ReleaseBuffer(nf); cap.GetNextPacketSize(out pkt);
                         }
-                        Thread.Sleep(2);
+                        Thread.Sleep(1);
                     } catch { if (ac != null) { try { ac.Stop(); } catch {} } ac = null; cap = null; curPid = 0; Thread.Sleep(400); }
                 }
                 if (ac != null) { try { ac.Stop(); } catch {} }
@@ -1121,7 +1148,7 @@ namespace SyncBeat {
             int candHits = 0, lowCorrStreak = 0;
 
             while (running) {
-                Thread.Sleep(locked ? 300 : 80);
+                Thread.Sleep(locked ? 250 : 45);
                 double now = sw.Elapsed.TotalSeconds;
 
                 if (forceResync) {

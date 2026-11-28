@@ -7,6 +7,7 @@ $outExe = Join-Path $dir "声拍 SyncBeat.exe"
 $fw = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 $csc = Join-Path $fw "csc.exe"
 $wpf = Join-Path $fw "WPF"
+$winmd = "C:\Windows\System32\WinMetadata"
 
 $argsList = @(
     "/nologo",
@@ -20,14 +21,19 @@ $argsList = @(
     "/out:`"$outExe`"",
     "/r:`"$(Join-Path $fw 'System.dll')`"",
     "/r:`"$(Join-Path $fw 'System.Core.dll')`"",
+    "/r:`"$(Join-Path $fw 'System.Runtime.dll')`"",
+    "/r:`"$(Join-Path $fw 'System.Runtime.WindowsRuntime.dll')`"",
     "/r:`"$(Join-Path $fw 'System.Net.Http.dll')`"",
     "/r:`"$(Join-Path $fw 'System.Web.Extensions.dll')`"",
     "/r:`"$(Join-Path $fw 'System.Xaml.dll')`"",
     "/r:`"$(Join-Path $wpf 'WindowsBase.dll')`"",
     "/r:`"$(Join-Path $wpf 'PresentationCore.dll')`"",
     "/r:`"$(Join-Path $wpf 'PresentationFramework.dll')`"",
+    "/r:`"$(Join-Path $winmd 'Windows.Foundation.winmd')`"",
+    "/r:`"$(Join-Path $winmd 'Windows.Media.winmd')`"",
     "`"$(Join-Path $src 'AssemblyInfo.cs')`"",
     "`"$(Join-Path $src 'KtvConfig.cs')`"",
+    "`"$(Join-Path $src 'MediaSessionTracker.cs')`"",
     "`"$(Join-Path $src 'LyricsService.cs')`"",
     "`"$(Join-Path $src 'ScrcpyManager.cs')`"",
     "`"$(Join-Path $src 'AudioSyncEngine.cs')`"",
