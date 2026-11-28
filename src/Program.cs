@@ -45,8 +45,8 @@ namespace SyncBeat {
         BitmapImage defaultLogoImg;
         TextBlock lblCoverTitle, lblCoverArtist;
 
-        // 24-Bar Live Audio Spectrum Visualizer
-        readonly Rectangle[] specBars = new Rectangle[24];
+        // 48-Bar Full-Width Live Audio Spectrum Visualizer
+        readonly Rectangle[] specBars = new Rectangle[48];
         readonly float[] specBuf = new float[24];
 
         // Top bar elements
@@ -55,9 +55,9 @@ namespace SyncBeat {
         TextBlock lblPhoneDot, lblStatusText;
         Button btnFullscreen, btnImmersive;
 
-        // 7-Line Apple Music Style Lyrics Stage
+        // 6-Line Apple Music Style Lyrics Stage
         TextBlock lblCountdown, lblPrev2, lblPrev1, lblCurrLine, lblNext1, lblNext2, lblNext3, lblNext4;
-        TextBlock lblHint, lblTimeLeft, lblTimeRight;
+        TextBlock lblTimeLeft, lblTimeRight;
         ProgressBar barSongProgress;
         GradientStop sweepStopA, sweepStopB;
 
@@ -249,9 +249,10 @@ namespace SyncBeat {
             uiScale = new ScaleTransform(1.0, 1.0);
             var root = new Grid { LayoutTransform = uiScale };
             TextOptions.SetTextFormattingMode(root, TextFormattingMode.Ideal);
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Minimal top bar
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Split 41% / 59% stage
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Progress + Floating dock
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Row 0: Minimal top bar
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Row 1: Album + Lyrics stage
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Row 2: Full-width live audio spectrum
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Row 3: Progress + Floating dock
 
             // --- TOP HEADER (50% compact sleek bar) ---
             topBar = new Border {
@@ -338,11 +339,11 @@ namespace SyncBeat {
             splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            // LEFT COLUMN: Album Cover + Title/Artist (Center aligned at exact left 1/3 of 1280px canvas: 268 + 316/2 = 426px)
+            // LEFT COLUMN: Album Cover + Title/Artist (Center aligned at exact left 0.30 of 1280px canvas: 226 + 316/2 = 384px)
             var albumCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(268, 0, 0, 0)
+                Margin = new Thickness(226, 0, 0, 0)
             };
 
             coverArtBrush = new ImageBrush { ImageSource = defaultLogoImg, Stretch = Stretch.UniformToFill };
@@ -376,14 +377,11 @@ namespace SyncBeat {
 
             // RIGHT COLUMN: Equidistant between Album Cover and Right Screen Edge
             var rightStage = new Grid { Margin = new Thickness(32, 0, 32, 0) };
-            rightStage.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            rightStage.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var lyrCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                MaxWidth = 620,
-                Margin = new Thickness(0, 0, 0, 10)
+                MaxWidth = 660
             };
 
             lblCountdown = new TextBlock {
@@ -427,33 +425,7 @@ namespace SyncBeat {
             lyrCol.Children.Add(lblNext3);
             lyrCol.Children.Add(lblNext4);
 
-            Grid.SetRow(lyrCol, 0);
             rightStage.Children.Add(lyrCol);
-
-            // 24-Bar Live Spectrum Visualizer Centered at Bottom of Right Column
-            var specPanel = new StackPanel {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Height = 54,
-                Margin = new Thickness(0, 4, 0, 10)
-            };
-            for (int i = 0; i < 24; i++) {
-                double t = i / 23.0;
-                byte cr = (byte)(56 + (251 - 56) * t);
-                byte cg = (byte)(189 + (191 - 189) * t);
-                byte cb = (byte)(248 + (36 - 248) * t);
-                var bar = new Rectangle {
-                    Width = 11, Height = 5, RadiusX = 5, RadiusY = 5,
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    Margin = new Thickness(3.5, 0, 3.5, 0),
-                    Fill = new SolidColorBrush(Color.FromArgb(230, cr, cg, cb))
-                };
-                specBars[i] = bar;
-                specPanel.Children.Add(bar);
-            }
-            Grid.SetRow(specPanel, 1);
-            rightStage.Children.Add(specPanel);
 
             Grid.SetColumn(rightStage, 1);
             splitStage.Children.Add(rightStage);
@@ -461,15 +433,32 @@ namespace SyncBeat {
             Grid.SetRow(splitStage, 1);
             root.Children.Add(splitStage);
 
+            // --- FULL-WIDTH 48-BAR LIVE AUDIO SPECTRUM (Left to Right across the whole screen!) ---
+            var specGrid = new System.Windows.Controls.Primitives.UniformGrid {
+                Rows = 1, Columns = 48, Height = 52,
+                Margin = new Thickness(32, 0, 32, 8)
+            };
+            for (int i = 0; i < 48; i++) {
+                double t = i / 47.0;
+                byte cr = (byte)(56 + (251 - 56) * t);
+                byte cg = (byte)(189 + (191 - 189) * t);
+                byte cb = (byte)(248 + (36 - 248) * t);
+                var bar = new Rectangle {
+                    Width = 10, Height = 5, RadiusX = 5, RadiusY = 5,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Fill = new SolidColorBrush(Color.FromArgb(225, cr, cg, cb))
+                };
+                specBars[i] = bar;
+                specGrid.Children.Add(bar);
+            }
+            Grid.SetRow(specGrid, 2);
+            root.Children.Add(specGrid);
+
             // --- BOTTOM AREA: Clean Progress Bar + Floating Frosted Pill Dock (50% compact sleek bar) ---
             var bottomArea = new StackPanel { LayoutTransform = new ScaleTransform(0.5, 0.5) };
 
             progWrap = new StackPanel { Margin = new Thickness(52, 0, 52, 10) };
-            lblHint = new TextBlock {
-                Text = "", FontSize = 12,
-                Foreground = new SolidColorBrush(Color.FromArgb(155, 203, 213, 225)),
-                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6)
-            };
             var timeGrid = new Grid();
             timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -486,7 +475,6 @@ namespace SyncBeat {
             Grid.SetColumn(lblTimeLeft, 0); Grid.SetColumn(barSongProgress, 1); Grid.SetColumn(lblTimeRight, 2);
             timeGrid.Children.Add(lblTimeLeft); timeGrid.Children.Add(barSongProgress); timeGrid.Children.Add(lblTimeRight);
 
-            progWrap.Children.Add(lblHint);
             progWrap.Children.Add(timeGrid);
             bottomArea.Children.Add(progWrap);
 
@@ -549,7 +537,7 @@ namespace SyncBeat {
             bottomDock.Child = dockRow;
             bottomArea.Children.Add(bottomDock);
 
-            Grid.SetRow(bottomArea, 2);
+            Grid.SetRow(bottomArea, 3);
             root.Children.Add(bottomArea);
 
             outerGrid.Children.Add(root);
@@ -657,12 +645,16 @@ namespace SyncBeat {
 
         void OnRenderFrame(object sender, EventArgs e) {
             var snap = engine.GetSnapshot();
-            lblHint.Text = snap.Alert;
 
-            // Update 24-Bar 60fps Live Audio Spectrum Visualizer
+            // Update 48-Bar Full-Width 60fps Live Audio Spectrum Visualizer
             engine.GetLiveSpectrum24(specBuf);
-            for (int i = 0; i < 24; i++) {
-                specBars[i].Height = 5.0 + specBuf[i] * 49.0;
+            for (int i = 0; i < 48; i++) {
+                float pos = i * 23.0f / 47.0f;
+                int lo = (int)pos;
+                int hi = Math.Min(23, lo + 1);
+                float f = pos - lo;
+                float val = specBuf[lo] * (1.0f - f) + specBuf[hi] * f;
+                specBars[i].Height = 5.0 + val * 47.0;
             }
 
             if (snap.State == "LOCKED") {
