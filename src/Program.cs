@@ -253,10 +253,11 @@ namespace SyncBeat {
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Split 41% / 59% stage
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Progress + Floating dock
 
-            // --- TOP HEADER ---
+            // --- TOP HEADER (50% compact sleek bar) ---
             topBar = new Border {
                 Background = Brushes.Transparent,
-                Padding = new Thickness(36, 16, 36, 6)
+                Padding = new Thickness(36, 16, 36, 6),
+                LayoutTransform = new ScaleTransform(0.5, 0.5)
             };
             topBar.MouseLeftButtonDown += (s, e) => { if (!isFullscreen && e.LeftButton == MouseButtonState.Pressed) { try { DragMove(); } catch {} } };
 
@@ -337,11 +338,11 @@ namespace SyncBeat {
             splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            // LEFT COLUMN: Album Cover + Title/Artist (Clean margin from left edge, vertically centered)
+            // LEFT COLUMN: Album Cover + Title/Artist (Center aligned at exact left 1/3 of 1280px canvas: 268 + 316/2 = 426px)
             var albumCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(96, 0, 0, 0)
+                Margin = new Thickness(268, 0, 0, 0)
             };
 
             coverArtBrush = new ImageBrush { ImageSource = defaultLogoImg, Stretch = Stretch.UniformToFill };
@@ -381,7 +382,7 @@ namespace SyncBeat {
             var lyrCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                MaxWidth = 760,
+                MaxWidth = 620,
                 Margin = new Thickness(0, 0, 0, 10)
             };
 
@@ -460,8 +461,8 @@ namespace SyncBeat {
             Grid.SetRow(splitStage, 1);
             root.Children.Add(splitStage);
 
-            // --- BOTTOM AREA: Clean Progress Bar + Floating Frosted Pill Dock ---
-            var bottomArea = new StackPanel();
+            // --- BOTTOM AREA: Clean Progress Bar + Floating Frosted Pill Dock (50% compact sleek bar) ---
+            var bottomArea = new StackPanel { LayoutTransform = new ScaleTransform(0.5, 0.5) };
 
             progWrap = new StackPanel { Margin = new Thickness(52, 0, 52, 10) };
             lblHint = new TextBlock {
