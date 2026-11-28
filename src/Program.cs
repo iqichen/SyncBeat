@@ -139,7 +139,7 @@ namespace SyncBeat {
             bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(cornerRadius));
             bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
             var cp = new FrameworkElementFactory(typeof(ContentPresenter));
-            cp.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(FrameworkElement.HorizontalAlignmentProperty, new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
             cp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
             bd.AppendChild(cp);
             tpl.VisualTree = bd;
@@ -521,6 +521,9 @@ namespace SyncBeat {
             var btnSearchLyr = MakeDockPillBtn("🔍 换歌词", Color.FromArgb(42, 255, 255, 255), Color.FromArgb(78, 255, 255, 255));
             btnSearchLyr.Click += (s, e) => OpenLyricsSearchDialog();
 
+            var btnDevices = MakeDockPillBtn("📱 设备", Color.FromArgb(42, 255, 255, 255), Color.FromArgb(78, 255, 255, 255));
+            btnDevices.Click += (s, e) => OpenDeviceSwitchDialog();
+
             var btnSettings = MakeDockPillBtn("⚙ 设置", Color.FromArgb(42, 255, 255, 255), Color.FromArgb(78, 255, 255, 255));
             btnSettings.Click += (s, e) => OpenSettingsDialog();
 
@@ -528,6 +531,7 @@ namespace SyncBeat {
             dockRow.Children.Add(btnResync);
             dockRow.Children.Add(nudgeCapsule);
             dockRow.Children.Add(btnSearchLyr);
+            dockRow.Children.Add(btnDevices);
             dockRow.Children.Add(btnSettings);
 
             bottomDock.Child = dockRow;
@@ -607,19 +611,20 @@ namespace SyncBeat {
                             string sMsg;
                             if (scrcpy.StartScrcpy(serial, false, out sMsg)) {
                                 engine.SetScrcpyPid(scrcpy.ScrcpyPid);
+                                string devLabel = string.IsNullOrWhiteSpace(scrcpy.ConnectedModel) ? "设备已连" : scrcpy.ConnectedModel;
                                 Dispatcher.Invoke(new Action(() => {
-                                    lblPhoneDot.Text = "● 手机已连";
+                                    lblPhoneDot.Text = "● " + devLabel;
                                     lblPhoneDot.Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128));
                                 }));
                             } else {
                                 Dispatcher.Invoke(new Action(() => {
-                                    lblPhoneDot.Text = "⏳ 等待手机";
+                                    lblPhoneDot.Text = "⏳ 等待设备";
                                     lblPhoneDot.Foreground = new SolidColorBrush(Color.FromRgb(253, 224, 71));
                                 }));
                             }
                         } else if (!appClosing) {
                             Dispatcher.Invoke(new Action(() => {
-                                lblPhoneDot.Text = "⏳ 等待手机";
+                                lblPhoneDot.Text = "⏳ 等待设备";
                                 lblPhoneDot.Foreground = new SolidColorBrush(Color.FromRgb(253, 224, 71));
                             }));
                         }
@@ -901,6 +906,133 @@ namespace SyncBeat {
             btnRow.Children.Add(btnOk); btnRow.Children.Add(btnCancel);
             sp.Children.Add(btnRow);
             dlg.Content = sp;
+            dlg.ShowDialog();
+        }
+
+        void OpenDeviceSwitchDialog() {
+            double ds = GetDialogScale();
+            var dlg = new Window {
+                Title = "切换连接设备", Width = 470 * ds, Height = 360 * ds,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this,
+                Background = new SolidColorBrush(Color.FromRgb(13, 21, 38)), Foreground = Brushes.White,
+                ResizeMode = ResizeMode.NoResize, FontFamily = FontFamily
+            };
+            var rootSp = new StackPanel { Margin = new Thickness(22), LayoutTransform = new ScaleTransform(ds, ds) };
+
+            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var lblSub = new TextBlock {
+                Text = "选择要接收全民K歌时间码的设备：", FontSize = 14, FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var btnRefresh = MakeDockPillBtn("🔄 刷新", Color.FromRgb(51, 65, 85), Color.FromRgb(71, 85, 105));
+            Grid.SetColumn(lblSub, 0); Grid.SetColumn(btnRefresh, 1);
+            headerGrid.Children.Add(lblSub); headerGrid.Children.Add(btnRefresh);
+            rootSp.Children.Add(headerGrid);
+
+            var listHost = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var scroller = new ScrollViewer { Height = 195, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = listHost };
+            rootSp.Children.Add(scroller);
+
+            var lblStatus = new TextBlock {
+                Text = "提示：请确保目标手机/平板已开启「无线调试」且与电脑在同一 Wi-Fi",
+                FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                TextWrapping = TextWrapping.Wrap
+            };
+            rootSp.Children.Add(lblStatus);
+
+            Action loadDevices = null;
+            loadDevices = () => {
+                listHost.Children.Clear();
+                listHost.Children.Add(new TextBlock {
+                    Text = "正在扫描局域网 / USB 设备...", FontSize = 13,
+                    Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), Margin = new Thickness(4, 12, 4, 12)
+                });
+                btnRefresh.IsEnabled = false;
+
+                Task.Run(() => scrcpy.ListOnlineDevices()).ContinueWith(t => {
+                    Dispatcher.Invoke(new Action(() => {
+                        btnRefresh.IsEnabled = true;
+                        listHost.Children.Clear();
+                        var devs = t.IsFaulted ? null : t.Result;
+                        if (devs == null || devs.Count == 0) {
+                            listHost.Children.Add(new TextBlock {
+                                Text = "未发现已在线的设备，请确认设备已开启「无线调试」后点刷新。",
+                                FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(253, 224, 71)),
+                                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 14, 4, 14)
+                            });
+                            return;
+                        }
+                        foreach (var dev in devs) {
+                            bool isCurrent = string.Equals(dev.Serial, scrcpy.ConnectedSerial, StringComparison.OrdinalIgnoreCase) && scrcpy.IsRunning();
+                            var cardStack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left };
+                            var titleLine = new StackPanel { Orientation = Orientation.Horizontal };
+                            titleLine.Children.Add(new TextBlock {
+                                Text = (dev.IsWifi ? "📶 " : "🔌 ") + dev.DisplayName,
+                                FontSize = 14, FontWeight = FontWeights.Bold, Foreground = Brushes.White
+                            });
+                            if (isCurrent) {
+                                titleLine.Children.Add(new TextBlock {
+                                    Text = "  ● 当前使用", FontSize = 12, FontWeight = FontWeights.SemiBold,
+                                    Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128)),
+                                    VerticalAlignment = VerticalAlignment.Center
+                                });
+                            }
+                            cardStack.Children.Add(titleLine);
+                            cardStack.Children.Add(new TextBlock {
+                                Text = dev.Serial, FontSize = 11,
+                                Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                                Margin = new Thickness(0, 3, 0, 0)
+                            });
+
+                            var btnDev = new Button {
+                                Content = cardStack,
+                                HorizontalContentAlignment = HorizontalAlignment.Left,
+                                Margin = new Thickness(0, 0, 0, 8),
+                                Style = CreateRoundedButtonStyle(
+                                    isCurrent ? Color.FromArgb(145, 21, 128, 61) : Color.FromRgb(30, 41, 59),
+                                    isCurrent ? Color.FromArgb(185, 22, 163, 74) : Color.FromRgb(51, 65, 85),
+                                    Color.FromRgb(2, 132, 199),
+                                    12, new Thickness(14, 10, 14, 10))
+                            };
+                            var targetDev = dev;
+                            btnDev.Click += (s, e) => {
+                                btnDev.IsEnabled = false;
+                                lblStatus.Text = "正在切换到 " + targetDev.DisplayName + " ...";
+                                lblStatus.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                                Task.Run(() => {
+                                    string msg;
+                                    bool ok = scrcpy.StartScrcpy(targetDev.Serial, false, out msg);
+                                    return Tuple.Create(ok, msg);
+                                }).ContinueWith(st => {
+                                    Dispatcher.Invoke(new Action(() => {
+                                        if (!st.IsFaulted && st.Result.Item1) {
+                                            config.LastAddress = targetDev.Serial;
+                                            config.Save(configPath);
+                                            engine.SetScrcpyPid(scrcpy.ScrcpyPid);
+                                            engine.ForceResync();
+                                            string label = string.IsNullOrWhiteSpace(scrcpy.ConnectedModel) ? targetDev.DisplayName : scrcpy.ConnectedModel;
+                                            lblPhoneDot.Text = "● " + label;
+                                            lblPhoneDot.Foreground = new SolidColorBrush(Color.FromRgb(74, 222, 128));
+                                            dlg.Close();
+                                        } else {
+                                            btnDev.IsEnabled = true;
+                                            lblStatus.Text = "切换失败：" + (st.IsFaulted ? "未知错误" : st.Result.Item2);
+                                            lblStatus.Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113));
+                                        }
+                                    }));
+                                });
+                            };
+                            listHost.Children.Add(btnDev);
+                        }
+                    }));
+                });
+            };
+
+            btnRefresh.Click += (s, e) => loadDevices();
+            dlg.Content = rootSp;
+            dlg.Loaded += (s, e) => loadDevices();
             dlg.ShowDialog();
         }
     }
