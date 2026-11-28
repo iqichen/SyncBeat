@@ -332,8 +332,8 @@ namespace SyncBeat {
             Grid.SetRow(topBar, 0);
             root.Children.Add(topBar);
 
-            // --- CENTER SPLIT STAGE: 44% Left (Vertically Centered Album Cover) | 56% Right (Airy Lyrics + Bottom-Right Spectrum) ---
-            var splitStage = new Grid { Margin = new Thickness(64, 6, 48, 6) };
+            // --- CENTER SPLIT STAGE: 44% Left (Vertically Centered Album Cover) | 56% Right (6-Line Airy Lyrics + Bottom-Right Spectrum) ---
+            var splitStage = new Grid { Margin = new Thickness(64, 6, 32, 6) };
             splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44, GridUnitType.Star) });
             splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56, GridUnitType.Star) });
 
@@ -373,26 +373,26 @@ namespace SyncBeat {
             Grid.SetColumn(albumCol, 0);
             splitStage.Children.Add(albumCol);
 
-            // RIGHT COLUMN: Top/Middle = Spacious Lyrics (shifted right) | Bottom = 24-Bar Live Spectrum
-            var rightStage = new Grid { Margin = new Thickness(54, 0, 12, 0) };
+            // RIGHT COLUMN: Top/Middle = 6-Line Spacious Lyrics (shifted further right) | Bottom = 24-Bar Live Spectrum
+            var rightStage = new Grid { Margin = new Thickness(96, 0, 8, 0) };
             rightStage.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             rightStage.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var lyrCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                Margin = new Thickness(0, 0, 0, 12)
+                Margin = new Thickness(0, 0, 0, 10)
             };
 
             lblCountdown = new TextBlock {
-                Text = "", FontSize = 24, FontWeight = FontWeights.Bold,
+                Text = "", FontSize = 22, FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
-                Margin = new Thickness(0, 0, 0, 18), Visibility = Visibility.Collapsed
+                Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed
             };
             lyrCol.Children.Add(lblCountdown);
 
-            lblPrev2 = MakeLyricText(22, 55, 22);
-            lblPrev1 = MakeLyricText(32, 130, 34);
+            lblPrev2 = MakeLyricText(20, 55, 18);
+            lblPrev1 = MakeLyricText(28, 130, 26);
 
             sweepStopA = new GradientStop(Color.FromRgb(56, 239, 255), 0.0);
             sweepStopB = new GradientStop(Color.FromRgb(248, 250, 252), 0.02);
@@ -404,24 +404,25 @@ namespace SyncBeat {
 
             lblCurrLine = new TextBlock {
                 Text = "先在 QQ音乐 点播歌曲（早 3~5 秒）",
-                FontSize = 58, FontWeight = FontWeights.Bold, Foreground = sweepBrush,
+                FontSize = 48, FontWeight = FontWeights.Bold, Foreground = sweepBrush,
                 TextAlignment = TextAlignment.Left, TextWrapping = TextWrapping.Wrap,
-                LineHeight = 72,
-                Margin = new Thickness(0, 0, 0, 38),
-                Effect = new DropShadowEffect { Color = Color.FromRgb(14, 165, 233), BlurRadius = 26, ShadowDepth = 0, Opacity = 0.58 }
+                LineHeight = 60,
+                Margin = new Thickness(0, 0, 0, 30),
+                Effect = new DropShadowEffect { Color = Color.FromRgb(14, 165, 233), BlurRadius = 24, ShadowDepth = 0, Opacity = 0.56 }
             };
 
-            lblNext1 = MakeLyricText(36, 220, 32);
+            lblNext1 = MakeLyricText(30, 220, 24);
             SetLyricSlot(lblNext1, "再点手机或平板全民K歌，自动锁相即刻开唱");
-            lblNext2 = MakeLyricText(30, 150, 28);
-            lblNext3 = MakeLyricText(25, 95, 0);
-            lblNext4 = MakeLyricText(20, 50, 0);
+            lblNext2 = MakeLyricText(26, 155, 22);
+            lblNext3 = MakeLyricText(23, 105, 20);
+            lblNext4 = MakeLyricText(20, 62, 0);
 
             lyrCol.Children.Add(lblPrev1);
             lyrCol.Children.Add(lblCurrLine);
             lyrCol.Children.Add(lblNext1);
             lyrCol.Children.Add(lblNext2);
             lyrCol.Children.Add(lblNext3);
+            lyrCol.Children.Add(lblNext4);
 
             Grid.SetRow(lyrCol, 0);
             rightStage.Children.Add(lyrCol);
