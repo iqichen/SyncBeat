@@ -37,9 +37,10 @@ namespace SyncBeat {
         readonly ScrcpyManager scrcpy;
 
         // Top bar elements
+        Border topBar, statusPill, phonePill;
+        StackPanel leftStack, rightStack, progWrap;
         TextBlock lblSongTitle, lblPhoneDot, lblStatusText;
-        Border statusPill, phonePill;
-        Button btnFullscreen, btnToggleDock;
+        Button btnFullscreen, btnImmersive;
 
         // Lyrics stage elements
         TextBlock lblCountdown, lblPrevLine, lblCurrLine, lblNext1, lblNext2, lblNext3;
@@ -56,7 +57,7 @@ namespace SyncBeat {
         string lastDetectedTitle = "";
         string currentQuery = "";
         bool isFullscreen = true;
-        bool dockVisible = true;
+        bool immersiveMode = false;
         bool fetchingLyrics = false;
         volatile bool appClosing = false;
         DateTime lastTitleCheck = DateTime.MinValue;
@@ -199,7 +200,7 @@ namespace SyncBeat {
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Floating pill dock
 
             // --- MINIMAL TOP HEADER ---
-            var topBar = new Border {
+            topBar = new Border {
                 Background = new SolidColorBrush(Color.FromArgb(110, 8, 14, 28)),
                 Padding = new Thickness(26, 14, 22, 14)
             };
@@ -211,7 +212,7 @@ namespace SyncBeat {
             topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             // Left: Logo + Song Title + Compact Phone Connection Pill
-            var leftStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            leftStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (appLogo != null) {
                 leftStack.Children.Add(new Image { Source = appLogo, Width = 28, Height = 28, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
             }
@@ -249,13 +250,26 @@ namespace SyncBeat {
             Grid.SetColumn(statusPill, 1);
             topGrid.Children.Add(statusPill);
 
-            // Right: Minimal Ghost Icon Buttons
-            var rightStack = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-            btnToggleDock = MakeGhostIconBtn("👁", "隐藏 / 显示底部控制栏");
-            btnToggleDock.Click += (s, e) => {
-                dockVisible = !dockVisible;
-                bottomDock.Visibility = dockVisible ? Visibility.Visible : Visibility.Collapsed;
+            // Right: Minimal Ghost Buttons (kept visible in Immersive Mode, subtly dimmed until hovered)
+            rightStack = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            rightStack.MouseEnter += (s, e) => { rightStack.Opacity = 1.0; };
+            rightStack.MouseLeave += (s, e) => { if (immersiveMode) rightStack.Opacity = 0.35; };
+
+            btnImmersive = new Button {
+                Content = "沉浸",
+                ToolTip = "沉浸模式（隐藏全部界面，只留 4K 歌词）",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Height = 32,
+                Margin = new Thickness(6, 0, 0, 0),
+                Style = CreateRoundedButtonStyle(
+                    Color.FromArgb(26, 255, 255, 255),
+                    Color.FromArgb(62, 255, 255, 255),
+                    Color.FromArgb(95, 56, 189, 248),
+                    10, new Thickness(12, 0, 12, 0))
             };
+            btnImmersive.Click += (s, e) => ApplyImmersive(!immersiveMode);
+
             btnFullscreen = MakeGhostIconBtn("⛶", "切换全屏 / 窗口");
             btnFullscreen.Click += (s, e) => ApplyFullscreen(!isFullscreen);
             var btnMin = MakeGhostIconBtn("—", "最小化");
@@ -263,7 +277,7 @@ namespace SyncBeat {
             var btnClose = MakeGhostIconBtn("✕", "退出声拍", Color.FromRgb(185, 28, 28));
             btnClose.Click += (s, e) => Close();
 
-            rightStack.Children.Add(btnToggleDock);
+            rightStack.Children.Add(btnImmersive);
             rightStack.Children.Add(btnFullscreen);
             rightStack.Children.Add(btnMin);
             rightStack.Children.Add(btnClose);
@@ -335,7 +349,7 @@ namespace SyncBeat {
             stage.Children.Add(lyrStack);
 
             // Clean Song Progress Line (01:08  ━━━━━━━━━  03:13)
-            var progWrap = new StackPanel { Margin = new Thickness(60, 0, 60, 6) };
+            progWrap = new StackPanel { Margin = new Thickness(60, 0, 60, 6) };
             lblHint = new TextBlock {
                 Text = "", FontSize = 13,
                 Foreground = new SolidColorBrush(Color.FromArgb(155, 148, 163, 184)),
@@ -420,6 +434,18 @@ namespace SyncBeat {
             root.Children.Add(bottomDock);
 
             Content = root;
+        }
+
+        void ApplyImmersive(bool on) {
+            immersiveMode = on;
+            var vis = on ? Visibility.Collapsed : Visibility.Visible;
+            leftStack.Visibility = vis;
+            statusPill.Visibility = vis;
+            progWrap.Visibility = vis;
+            bottomDock.Visibility = vis;
+            topBar.Background = on ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(110, 8, 14, 28));
+            btnImmersive.Content = on ? "退出沉浸" : "沉浸";
+            rightStack.Opacity = on ? 0.35 : 1.0;
         }
 
         void ApplyFullscreen(bool fs) {
