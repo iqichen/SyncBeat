@@ -284,8 +284,18 @@ namespace SyncBeat {
 
         public static LyricsDocument ParseLrc(string raw, string query, string source) {
             var doc = new LyricsDocument { Query = query, Title = query, Source = source };
+            string tagTitle = "", tagArtist = "";
+            var tagRx = new Regex(@"^\[(ti|ar):([^\]]*)\]", RegexOptions.IgnoreCase);
             var timeRx = new Regex(@"\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]");
             foreach (string rawLine in raw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) {
+                var tm = tagRx.Match(rawLine.Trim());
+                if (tm.Success) {
+                    string key = tm.Groups[1].Value.ToLowerInvariant();
+                    string val = tm.Groups[2].Value.Trim();
+                    if (key == "ti" && !string.IsNullOrEmpty(val)) tagTitle = val;
+                    else if (key == "ar" && !string.IsNullOrEmpty(val)) tagArtist = val;
+                    continue;
+                }
                 var matches = timeRx.Matches(rawLine);
                 if (matches.Count == 0) continue;
                 string text = timeRx.Replace(rawLine, "").Trim();
@@ -308,7 +318,30 @@ namespace SyncBeat {
                 doc.Lines[i].EndSec = (i + 1 < doc.Lines.Count) ? doc.Lines[i + 1].StartSec : doc.Lines[i].StartSec + 5.0;
             }
             if (doc.Lines.Count > 0) doc.DurationSec = doc.Lines[doc.Lines.Count - 1].EndSec;
+            if (!string.IsNullOrEmpty(tagTitle)) doc.Title = tagTitle;
+            if (!string.IsNullOrEmpty(tagArtist)) doc.Artist = tagArtist;
+            if (string.IsNullOrEmpty(doc.Artist)) InferTitleArtist(doc);
             return doc;
+        }
+
+        static void InferTitleArtist(LyricsDocument doc) {
+            // Try parsing first lyric line if formatted as "歌名 - 歌手"
+            if (doc.Lines.Count > 0 && doc.Lines[0].StartSec <= 2.0) {
+                var m = Regex.Match(doc.Lines[0].Text, @"^(.+?)\s*[-－—]\s*(.+)$");
+                if (m.Success) {
+                    doc.Title = m.Groups[1].Value.Trim();
+                    doc.Artist = m.Groups[2].Value.Trim();
+                    return;
+                }
+            }
+            // Fallback: split query "歌名 歌手" on last space
+            if (!string.IsNullOrWhiteSpace(doc.Query)) {
+                int sp = doc.Query.LastIndexOf(' ');
+                if (sp > 0 && sp < doc.Query.Length - 1) {
+                    doc.Title = doc.Query.Substring(0, sp).Trim();
+                    doc.Artist = doc.Query.Substring(sp + 1).Trim();
+                }
+            }
         }
 
         public static LyricsDocument ParseYrc(string raw, string query, string source) {
@@ -336,6 +369,7 @@ namespace SyncBeat {
             }
             doc.Lines.Sort((a, b) => a.StartSec.CompareTo(b.StartSec));
             if (doc.Lines.Count > 0) doc.DurationSec = doc.Lines[doc.Lines.Count - 1].EndSec;
+            if (string.IsNullOrEmpty(doc.Artist)) InferTitleArtist(doc);
             return doc;
         }
     }

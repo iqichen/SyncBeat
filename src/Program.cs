@@ -37,7 +37,9 @@ namespace SyncBeat {
         readonly LyricsService lyricsService;
         readonly ScrcpyManager scrcpy;
 
-        // Ambient Background & Album Art
+        // Ambient Background & Album Art + Responsive 4K Scale
+        Grid outerGrid;
+        ScaleTransform uiScale;
         Image imgAmbientBg;
         ImageBrush coverArtBrush;
         BitmapImage defaultLogoImg;
@@ -188,8 +190,22 @@ namespace SyncBeat {
         }
 
         // =====================================================================
-        // 1. Apple Music TV 4K Visual Layout (Ambient Cover + Live Spectrum + 7-Line Lyrics)
+        // 1. Apple Music TV 4K Responsive Layout (Auto-scales cleanly for 1080p / 2K / 4K TV)
         // =====================================================================
+        void UpdateResponsiveScale() {
+            if (outerGrid == null || uiScale == null) return;
+            double w = outerGrid.ActualWidth;
+            double h = outerGrid.ActualHeight;
+            if (w < 100 || h < 100) return;
+            // Design baseline: 1280x720 living-room TV canvas -> scales 1.5x on 1920x1080 DIP (4K@200%), 2.0x on 2560x1440 (4K@150%), 3.0x on 3840x2160 (4K@100%)
+            double s = Math.Min(w / 1280.0, h / 720.0);
+            s = Math.Max(0.75, Math.Min(3.5, s));
+            if (Math.Abs(uiScale.ScaleX - s) > 0.005) {
+                uiScale.ScaleX = s;
+                uiScale.ScaleY = s;
+            }
+        }
+
         void BuildUi() {
             Title = "声拍 SyncBeat";
             defaultLogoImg = LoadEmbeddedLogo();
@@ -203,40 +219,44 @@ namespace SyncBeat {
             Foreground = Brushes.White;
             Background = new SolidColorBrush(Color.FromRgb(6, 10, 20));
 
-            var outer = new Grid { ClipToBounds = true };
+            outerGrid = new Grid { ClipToBounds = true };
+            outerGrid.SizeChanged += (s, e) => UpdateResponsiveScale();
 
             // --- LAYER 0: Ambient Full-Bleed Blurred Album Cover Glow ---
             imgAmbientBg = new Image {
                 Source = defaultLogoImg,
                 Stretch = Stretch.UniformToFill,
-                Opacity = 0.42,
+                Opacity = 0.44,
                 RenderTransformOrigin = new Point(0.5, 0.5),
-                RenderTransform = new ScaleTransform(1.22, 1.22),
+                RenderTransform = new ScaleTransform(1.24, 1.24),
                 Effect = new BlurEffect { Radius = 110, RenderingBias = RenderingBias.Performance }
             };
-            outer.Children.Add(imgAmbientBg);
+            RenderOptions.SetBitmapScalingMode(imgAmbientBg, BitmapScalingMode.LowQuality);
+            outerGrid.Children.Add(imgAmbientBg);
 
-            // Deep cinema dark scrim over blurred cover for crisp readability
+            // Deep cinema dark scrim over blurred cover for crisp 4K readability
             var scrim = new Border {
-                Background = new RadialGradientBrush(Color.FromArgb(140, 10, 16, 32), Color.FromArgb(232, 4, 7, 15)) {
-                    GradientOrigin = new Point(0.32, 0.45),
-                    Center = new Point(0.42, 0.5),
+                Background = new RadialGradientBrush(Color.FromArgb(130, 10, 16, 32), Color.FromArgb(232, 4, 7, 15)) {
+                    GradientOrigin = new Point(0.30, 0.45),
+                    Center = new Point(0.42, 0.50),
                     RadiusX = 0.85,
                     RadiusY = 0.85
                 }
             };
-            outer.Children.Add(scrim);
+            outerGrid.Children.Add(scrim);
 
-            // --- LAYER 1: Main Foreground Grid ---
-            var root = new Grid();
+            // --- LAYER 1: Responsive 4K-Scaled Foreground Grid (1280x720 TV Design Canvas) ---
+            uiScale = new ScaleTransform(1.0, 1.0);
+            var root = new Grid { LayoutTransform = uiScale };
+            TextOptions.SetTextFormattingMode(root, TextFormattingMode.Ideal);
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Minimal top bar
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Split 38% / 62% stage
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Split 41% / 59% stage
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Progress + Floating dock
 
             // --- TOP HEADER ---
             topBar = new Border {
                 Background = Brushes.Transparent,
-                Padding = new Thickness(28, 16, 24, 8)
+                Padding = new Thickness(36, 16, 36, 6)
             };
             topBar.MouseLeftButtonDown += (s, e) => { if (!isFullscreen && e.LeftButton == MouseButtonState.Pressed) { try { DragMove(); } catch {} } };
 
@@ -247,11 +267,13 @@ namespace SyncBeat {
 
             leftStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (defaultLogoImg != null) {
-                leftStack.Children.Add(new Image { Source = defaultLogoImg, Width = 26, Height = 26, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+                var logoImg = new Image { Source = defaultLogoImg, Width = 28, Height = 28, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+                RenderOptions.SetBitmapScalingMode(logoImg, BitmapScalingMode.HighQuality);
+                leftStack.Children.Add(logoImg);
             }
             leftStack.Children.Add(new TextBlock {
-                Text = "声拍 SyncBeat", FontSize = 17, FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255)),
+                Text = "声拍 SyncBeat", FontSize = 18, FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromArgb(238, 255, 255, 255)),
                 VerticalAlignment = VerticalAlignment.Center
             });
             lblPhoneDot = new TextBlock { Text = "⏳ 连接手机...", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(253, 224, 71)) };
@@ -272,7 +294,7 @@ namespace SyncBeat {
                 Child = lblStatusText,
                 Background = new SolidColorBrush(Color.FromArgb(135, 30, 41, 59)),
                 CornerRadius = new CornerRadius(14),
-                Padding = new Thickness(16, 5, 16, 5),
+                Padding = new Thickness(18, 5, 18, 5),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -310,49 +332,50 @@ namespace SyncBeat {
             Grid.SetRow(topBar, 0);
             root.Children.Add(topBar);
 
-            // --- CENTER SPLIT STAGE: 38% Left (Album Art + Live Spectrum) | 62% Right (7-Line 4K Lyrics) ---
-            var splitStage = new Grid { Margin = new Thickness(56, 8, 56, 8) };
-            splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38, GridUnitType.Star) });
-            splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62, GridUnitType.Star) });
+            // --- CENTER SPLIT STAGE: 41% Left (Album Art + Live Spectrum) | 59% Right (7-Line 4K Lyrics) ---
+            var splitStage = new Grid { Margin = new Thickness(52, 6, 52, 6) };
+            splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(41, GridUnitType.Star) });
+            splitStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(59, GridUnitType.Star) });
 
             // LEFT COLUMN: Album Cover + Title/Artist + 24-Bar Live Spectrum
             var albumCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 0, 36, 0)
+                Margin = new Thickness(0, 0, 20, 0)
             };
 
             coverArtBrush = new ImageBrush { ImageSource = defaultLogoImg, Stretch = Stretch.UniformToFill };
+            RenderOptions.SetBitmapScalingMode(coverArtBrush, BitmapScalingMode.HighQuality);
             var coverCard = new Border {
-                Width = 320, Height = 320,
-                CornerRadius = new CornerRadius(24),
+                Width = 316, Height = 316,
+                CornerRadius = new CornerRadius(22),
                 Background = coverArtBrush,
-                BorderBrush = new SolidColorBrush(Color.FromArgb(65, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(72, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
-                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 46, ShadowDepth = 14, Opacity = 0.72 }
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 42, ShadowDepth = 12, Opacity = 0.72 }
             };
             albumCol.Children.Add(coverCard);
 
             lblCoverTitle = new TextBlock {
-                Text = "等待播放", FontSize = 26, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
+                Text = "等待播放", FontSize = 24, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
                 TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 340, Margin = new Thickness(0, 24, 0, 4)
+                MaxWidth = 350, Margin = new Thickness(0, 18, 0, 4)
             };
             lblCoverArtist = new TextBlock {
-                Text = "QQ音乐提前 3~5 秒播 · 全民K歌跟唱", FontSize = 14,
-                Foreground = new SolidColorBrush(Color.FromArgb(180, 203, 213, 225)),
+                Text = "QQ音乐提前 3~5 秒播 · 全民K歌跟唱", FontSize = 15,
+                Foreground = new SolidColorBrush(Color.FromArgb(195, 203, 213, 225)),
                 TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 340, Margin = new Thickness(0, 0, 0, 22)
+                MaxWidth = 350, Margin = new Thickness(0, 0, 0, 18)
             };
             albumCol.Children.Add(lblCoverTitle);
             albumCol.Children.Add(lblCoverArtist);
 
-            // 24-Bar Live Spectrum Visualizer (Cyan -> Gold gradient matching SyncBeat Logo!)
+            // 24-Bar Live Spectrum Visualizer (312px wide = matches 316px album cover width cleanly!)
             var specPanel = new StackPanel {
                 Orientation = Orientation.Horizontal,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Height = 62
+                Height = 54
             };
             for (int i = 0; i < 24; i++) {
                 double t = i / 23.0;
@@ -360,10 +383,10 @@ namespace SyncBeat {
                 byte cg = (byte)(189 + (191 - 189) * t);
                 byte cb = (byte)(248 + (36 - 248) * t);
                 var bar = new Rectangle {
-                    Width = 8, Height = 6, RadiusX = 4, RadiusY = 4,
+                    Width = 9, Height = 5, RadiusX = 4.5, RadiusY = 4.5,
                     VerticalAlignment = VerticalAlignment.Bottom,
-                    Margin = new Thickness(2.5, 0, 2.5, 0),
-                    Fill = new SolidColorBrush(Color.FromArgb(225, cr, cg, cb))
+                    Margin = new Thickness(2, 0, 2, 0),
+                    Fill = new SolidColorBrush(Color.FromArgb(230, cr, cg, cb))
                 };
                 specBars[i] = bar;
                 specPanel.Children.Add(bar);
@@ -373,22 +396,22 @@ namespace SyncBeat {
             Grid.SetColumn(albumCol, 0);
             splitStage.Children.Add(albumCol);
 
-            // RIGHT COLUMN: 7-Line Left-Aligned Apple Music Lyrics Stream
+            // RIGHT COLUMN: 7-Line Left-Aligned Apple Music Lyrics Stream (Always Vertically Balanced)
             var lyrCol = new StackPanel {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
-                Margin = new Thickness(24, 0, 16, 0)
+                Margin = new Thickness(32, 0, 12, 0)
             };
 
             lblCountdown = new TextBlock {
                 Text = "", FontSize = 20, FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
-                Margin = new Thickness(0, 0, 0, 14), Visibility = Visibility.Collapsed
+                Margin = new Thickness(0, 0, 0, 12), Visibility = Visibility.Collapsed
             };
             lyrCol.Children.Add(lblCountdown);
 
-            lblPrev2 = MakeLyricText(20, 68, 12);
-            lblPrev1 = MakeLyricText(26, 122, 20);
+            lblPrev2 = MakeLyricText(21, 68, 10);
+            lblPrev1 = MakeLyricText(27, 130, 16);
 
             sweepStopA = new GradientStop(Color.FromRgb(56, 239, 255), 0.0);
             sweepStopB = new GradientStop(Color.FromRgb(248, 250, 252), 0.02);
@@ -400,16 +423,16 @@ namespace SyncBeat {
 
             lblCurrLine = new TextBlock {
                 Text = "先在 QQ音乐 点播歌曲（早 3~5 秒）",
-                FontSize = 44, FontWeight = FontWeights.Bold, Foreground = sweepBrush,
+                FontSize = 46, FontWeight = FontWeights.Bold, Foreground = sweepBrush,
                 TextAlignment = TextAlignment.Left, TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 24),
-                Effect = new DropShadowEffect { Color = Color.FromRgb(14, 165, 233), BlurRadius = 22, ShadowDepth = 0, Opacity = 0.5 }
+                Margin = new Thickness(0, 0, 0, 18),
+                Effect = new DropShadowEffect { Color = Color.FromRgb(14, 165, 233), BlurRadius = 22, ShadowDepth = 0, Opacity = 0.55 }
             };
 
-            lblNext1 = MakeLyricText(28, 205, 16);
-            lblNext1.Text = "再点手机全民K歌开始，自动锁相即刻开唱";
-            lblNext2 = MakeLyricText(24, 145, 14);
-            lblNext3 = MakeLyricText(21, 95, 12);
+            lblNext1 = MakeLyricText(29, 215, 14);
+            SetLyricSlot(lblNext1, "再点手机全民K歌开始，自动锁相即刻开唱");
+            lblNext2 = MakeLyricText(24, 150, 11);
+            lblNext3 = MakeLyricText(21, 95, 9);
             lblNext4 = MakeLyricText(18, 55, 0);
 
             lyrCol.Children.Add(lblPrev2);
@@ -429,25 +452,25 @@ namespace SyncBeat {
             // --- BOTTOM AREA: Clean Progress Bar + Floating Frosted Pill Dock ---
             var bottomArea = new StackPanel();
 
-            progWrap = new StackPanel { Margin = new Thickness(80, 0, 80, 10) };
+            progWrap = new StackPanel { Margin = new Thickness(52, 0, 52, 10) };
             lblHint = new TextBlock {
                 Text = "", FontSize = 12,
-                Foreground = new SolidColorBrush(Color.FromArgb(150, 203, 213, 225)),
-                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8)
+                Foreground = new SolidColorBrush(Color.FromArgb(155, 203, 213, 225)),
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 6)
             };
             var timeGrid = new Grid();
             timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             timeGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            lblTimeLeft = new TextBlock { Text = "00:00", FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(180, 226, 232, 240)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            lblTimeLeft = new TextBlock { Text = "00:00", FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(190, 226, 232, 240)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             barSongProgress = new ProgressBar {
                 Height = 4, Minimum = 0, Maximum = 100, Value = 0, VerticalAlignment = VerticalAlignment.Center,
                 Background = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
                 Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
                 BorderThickness = new Thickness(0)
             };
-            lblTimeRight = new TextBlock { Text = "00:00", FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(180, 226, 232, 240)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            lblTimeRight = new TextBlock { Text = "00:00", FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(190, 226, 232, 240)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             Grid.SetColumn(lblTimeLeft, 0); Grid.SetColumn(barSongProgress, 1); Grid.SetColumn(lblTimeRight, 2);
             timeGrid.Children.Add(lblTimeLeft); timeGrid.Children.Add(barSongProgress); timeGrid.Children.Add(lblTimeRight);
 
@@ -458,12 +481,12 @@ namespace SyncBeat {
             // Floating Frosted Pill Dock (with ±0.1s fine-tune!)
             bottomDock = new Border {
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Background = new SolidColorBrush(Color.FromArgb(195, 13, 20, 36)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(198, 13, 20, 36)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(58, 255, 255, 255)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(24),
-                Padding = new Thickness(12, 8, 12, 8),
-                Margin = new Thickness(0, 2, 0, 22),
+                Padding = new Thickness(12, 7, 12, 7),
+                Margin = new Thickness(0, 2, 0, 18),
                 Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 24, ShadowDepth = 6, Opacity = 0.55 }
             };
 
@@ -513,8 +536,8 @@ namespace SyncBeat {
             Grid.SetRow(bottomArea, 2);
             root.Children.Add(bottomArea);
 
-            outer.Children.Add(root);
-            Content = outer;
+            outerGrid.Children.Add(root);
+            Content = outerGrid;
         }
 
         TextBlock MakeLyricText(double size, byte alpha, double bottomMargin) {
@@ -522,8 +545,19 @@ namespace SyncBeat {
                 Text = "", FontSize = size,
                 Foreground = new SolidColorBrush(Color.FromArgb(alpha, 236, 242, 250)),
                 TextAlignment = TextAlignment.Left, TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, bottomMargin)
+                Margin = new Thickness(0, 0, 0, bottomMargin),
+                Visibility = Visibility.Collapsed
             };
+        }
+
+        static void SetLyricSlot(TextBlock tb, string text) {
+            if (string.IsNullOrEmpty(text)) {
+                tb.Text = "";
+                tb.Visibility = Visibility.Collapsed;
+            } else {
+                tb.Text = text;
+                tb.Visibility = Visibility.Visible;
+            }
         }
 
         void ApplyImmersive(bool on) {
@@ -559,6 +593,7 @@ namespace SyncBeat {
         // 2. Startup, Background Auto-Connect & 60fps Render Loop
         // =====================================================================
         void OnLoaded(object sender, RoutedEventArgs e) {
+            UpdateResponsiveScale();
             engine.Start();
 
             Task.Run(async () => {
@@ -610,7 +645,7 @@ namespace SyncBeat {
             // Update 24-Bar 60fps Live Audio Spectrum Visualizer
             engine.GetLiveSpectrum24(specBuf);
             for (int i = 0; i < 24; i++) {
-                specBars[i].Height = 5.0 + specBuf[i] * 56.0;
+                specBars[i].Height = 5.0 + specBuf[i] * 49.0;
             }
 
             if (snap.State == "LOCKED") {
@@ -653,7 +688,8 @@ namespace SyncBeat {
             // 60fps 7-Line Lyrics rendering
             double displaySec = Math.Max(0.0, snap.SongTimeSec + config.LyricOffsetMs / 1000.0);
             double totalDur = (currentLyrics != null && currentLyrics.DurationSec > 1.0) ? currentLyrics.DurationSec : 0.0;
-            lblTimeLeft.Text = FormatTime(displaySec);
+            double shownSec = (totalDur > 0) ? Math.Min(displaySec, totalDur) : displaySec;
+            lblTimeLeft.Text = FormatTime(shownSec);
             lblTimeRight.Text = FormatTime(totalDur);
             barSongProgress.Value = (totalDur > 0) ? Math.Min(100.0, displaySec * 100.0 / totalDur) : 0.0;
 
@@ -676,12 +712,13 @@ namespace SyncBeat {
 
                 if (lastRenderedLineIdx != -1) {
                     lastRenderedLineIdx = -1;
-                    lblPrev2.Text = ""; lblPrev1.Text = "";
+                    SetLyricSlot(lblPrev2, "");
+                    SetLyricSlot(lblPrev1, "");
                     lblCurrLine.Text = currentLyrics.Title;
-                    lblNext1.Text = lines.Count > 0 ? lines[0].Text : "";
-                    lblNext2.Text = lines.Count > 1 ? lines[1].Text : "";
-                    lblNext3.Text = lines.Count > 2 ? lines[2].Text : "";
-                    lblNext4.Text = lines.Count > 3 ? lines[3].Text : "";
+                    SetLyricSlot(lblNext1, lines.Count > 0 ? lines[0].Text : "");
+                    SetLyricSlot(lblNext2, lines.Count > 1 ? lines[1].Text : "");
+                    SetLyricSlot(lblNext3, lines.Count > 2 ? lines[2].Text : "");
+                    SetLyricSlot(lblNext4, lines.Count > 3 ? lines[3].Text : "");
                 }
                 sweepStopA.Offset = 0.0; sweepStopB.Offset = 0.02;
                 return;
@@ -690,13 +727,13 @@ namespace SyncBeat {
             lblCountdown.Visibility = Visibility.Collapsed;
             if (activeIdx != lastRenderedLineIdx) {
                 lastRenderedLineIdx = activeIdx;
-                lblPrev2.Text = (activeIdx > 1) ? lines[activeIdx - 2].Text : "";
-                lblPrev1.Text = (activeIdx > 0) ? lines[activeIdx - 1].Text : "";
+                SetLyricSlot(lblPrev2, (activeIdx > 1) ? lines[activeIdx - 2].Text : "");
+                SetLyricSlot(lblPrev1, (activeIdx > 0) ? lines[activeIdx - 1].Text : "");
                 lblCurrLine.Text = lines[activeIdx].Text;
-                lblNext1.Text = (activeIdx + 1 < lines.Count) ? lines[activeIdx + 1].Text : "";
-                lblNext2.Text = (activeIdx + 2 < lines.Count) ? lines[activeIdx + 2].Text : "";
-                lblNext3.Text = (activeIdx + 3 < lines.Count) ? lines[activeIdx + 3].Text : "";
-                lblNext4.Text = (activeIdx + 4 < lines.Count) ? lines[activeIdx + 4].Text : "";
+                SetLyricSlot(lblNext1, (activeIdx + 1 < lines.Count) ? lines[activeIdx + 1].Text : "");
+                SetLyricSlot(lblNext2, (activeIdx + 2 < lines.Count) ? lines[activeIdx + 2].Text : "");
+                SetLyricSlot(lblNext3, (activeIdx + 3 < lines.Count) ? lines[activeIdx + 3].Text : "");
+                SetLyricSlot(lblNext4, (activeIdx + 4 < lines.Count) ? lines[activeIdx + 4].Text : "");
             }
 
             var cur = lines[activeIdx];
@@ -729,7 +766,7 @@ namespace SyncBeat {
                     currentLyrics = doc;
                     lastRenderedLineIdx = -999;
                     lblCoverTitle.Text = doc.Title;
-                    lblCoverArtist.Text = string.IsNullOrEmpty(doc.Artist) ? doc.Source : (doc.Artist + "  ·  " + doc.Source);
+                    lblCoverArtist.Text = !string.IsNullOrEmpty(doc.Artist) ? doc.Artist : "SyncBeat";
 
                     var cov = LoadImageFile(doc.CoverPath) ?? defaultLogoImg;
                     if (cov != null) {
@@ -753,16 +790,22 @@ namespace SyncBeat {
         }
 
         // =====================================================================
-        // 3. Clean Modal Dialogs (Settings C/V & Lyrics Search)
+        // 3. Clean Modal Dialogs (Settings C/V & Lyrics Search, 4K Scaled)
         // =====================================================================
+        double GetDialogScale() {
+            double s = (uiScale != null) ? uiScale.ScaleX : 1.0;
+            return Math.Max(1.0, Math.Min(1.6, s));
+        }
+
         void OpenSettingsDialog() {
+            double ds = GetDialogScale();
             var dlg = new Window {
-                Title = "声拍设置", Width = 480, Height = 320,
+                Title = "声拍设置", Width = 490 * ds, Height = 335 * ds,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this,
                 Background = new SolidColorBrush(Color.FromRgb(13, 21, 38)), Foreground = Brushes.White,
                 ResizeMode = ResizeMode.NoResize, FontFamily = FontFamily
             };
-            var sp = new StackPanel { Margin = new Thickness(24) };
+            var sp = new StackPanel { Margin = new Thickness(24), LayoutTransform = new ScaleTransform(ds, ds) };
 
             sp.Children.Add(new TextBlock { Text = "伴奏提前量 C (ms)", FontSize = 15, FontWeight = FontWeights.Bold });
             sp.Children.Add(new TextBlock { Text = "抵消时间码 + 电视回音壁总延迟（评分慢半拍则调大，抢拍则调小）", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), Margin = new Thickness(0, 2, 0, 8) });
@@ -833,13 +876,14 @@ namespace SyncBeat {
         }
 
         void OpenLyricsSearchDialog() {
+            double ds = GetDialogScale();
             var dlg = new Window {
-                Title = "搜索 / 切换歌词", Width = 440, Height = 195,
+                Title = "搜索 / 切换歌词", Width = 450 * ds, Height = 205 * ds,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this,
                 Background = new SolidColorBrush(Color.FromRgb(13, 21, 38)), Foreground = Brushes.White,
                 ResizeMode = ResizeMode.NoResize, FontFamily = FontFamily
             };
-            var sp = new StackPanel { Margin = new Thickness(22) };
+            var sp = new StackPanel { Margin = new Thickness(22), LayoutTransform = new ScaleTransform(ds, ds) };
             sp.Children.Add(new TextBlock { Text = "输入「歌名 歌手」（例如：嘉宾 张远）：", FontSize = 14, Margin = new Thickness(0, 0, 0, 10) });
             var tb = new TextBox {
                 Text = currentQuery, FontSize = 15, Padding = new Thickness(8, 6, 8, 6),
