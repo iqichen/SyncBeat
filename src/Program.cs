@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -109,6 +110,7 @@ namespace SyncBeat {
         static readonly SolidColorBrush BrGreenDot = FreezeBrush(255, 74, 222, 128);
         static readonly SolidColorBrush BrYellowDot = FreezeBrush(255, 253, 224, 71);
         static readonly SolidColorBrush BrCyanText = FreezeBrush(255, 56, 239, 255);
+        static readonly SolidColorBrush BrWhiteText = FreezeBrush(255, 248, 250, 252);
         static readonly SolidColorBrush BrMutedText = FreezeBrush(255, 148, 163, 184);
 
         static SolidColorBrush FreezeBrush(byte a, byte r, byte g, byte b) {
@@ -135,13 +137,16 @@ namespace SyncBeat {
         TextBlock lblPhoneDot, lblStatusText;
         Button btnFullscreen, btnImmersive, btnPhoneMonitor, btnSpectrum, btnResetZero;
 
-        // 6-Line Apple Music Style Lyrics Stage + Smooth Transition Transform
+        // 6-Line Apple Music Style Lyrics Stage + Multi-Line Safe Per-Character Karaoke Runs
         StackPanel lyrCol;
         TranslateTransform lyrSlideTransform;
         TextBlock lblCountdown, lblPrev1, lblCurrLine, lblNext1, lblNext2, lblNext3, lblNext4;
+        Run runSung, runEdge, runUnsung;
+        SolidColorBrush brEdgeChar;
+        string currentLineRawText = "";
+        int lastSweepCharIdx = -2;
         TextBlock lblTimeLeft, lblTimeRight;
         ProgressBar barSongProgress;
-        GradientStop sweepStopA, sweepStopB;
 
         // Spectrum Color Themes (6 presets including Dynamic Album Cover Sync)
         static readonly string[] SpectrumThemeNames = { "极光冰蓝", "赛博紫粉", "落日鎏金", "极简霜白", "随封面色", "经典青金" };
@@ -506,22 +511,22 @@ namespace SyncBeat {
 
             lblPrev1 = MakeLyricText(28, 130, 26);
 
-            sweepStopA = new GradientStop(Color.FromRgb(56, 239, 255), 0.0);
-            sweepStopB = new GradientStop(Color.FromRgb(248, 250, 252), 0.02);
-            var sweepBrush = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
-            sweepBrush.GradientStops.Add(new GradientStop(Color.FromRgb(56, 239, 255), 0.0));
-            sweepBrush.GradientStops.Add(sweepStopA);
-            sweepBrush.GradientStops.Add(sweepStopB);
-            sweepBrush.GradientStops.Add(new GradientStop(Color.FromRgb(248, 250, 252), 1.0));
+            brEdgeChar = new SolidColorBrush(Color.FromRgb(248, 250, 252));
+            runSung = new Run("") { Foreground = BrCyanText };
+            runEdge = new Run("") { Foreground = brEdgeChar };
+            runUnsung = new Run("先在 QQ音乐 点播歌曲（早 3~5 秒）") { Foreground = BrWhiteText };
+            currentLineRawText = "先在 QQ音乐 点播歌曲（早 3~5 秒）";
 
             lblCurrLine = new TextBlock {
-                Text = "先在 QQ音乐 点播歌曲（早 3~5 秒）",
-                FontSize = 48, FontWeight = FontWeights.Bold, Foreground = sweepBrush,
+                FontSize = 48, FontWeight = FontWeights.Bold,
                 TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
                 LineHeight = 60,
                 Margin = new Thickness(0, 0, 0, 30),
                 Effect = new DropShadowEffect { Color = Color.FromRgb(14, 165, 233), BlurRadius = 24, ShadowDepth = 0, Opacity = 0.56 }
             };
+            lblCurrLine.Inlines.Add(runSung);
+            lblCurrLine.Inlines.Add(runEdge);
+            lblCurrLine.Inlines.Add(runUnsung);
 
             lblNext1 = MakeLyricText(30, 220, 24);
             SetLyricSlot(lblNext1, "再点手机或平板全民K歌，自动锁相即刻开唱");
@@ -757,6 +762,52 @@ namespace SyncBeat {
             }
         }
 
+        void SetCurrentLineText(string text) {
+            currentLineRawText = text ?? "";
+            lastSweepCharIdx = -2;
+            runSung.Text = "";
+            runEdge.Text = "";
+            runUnsung.Text = currentLineRawText;
+        }
+
+        void UpdateKaraokeSweep(double frac) {
+            int len = currentLineRawText.Length;
+            if (len == 0) return;
+            double f = Math.Max(0.0, Math.Min(1.0, frac));
+            if (f <= 0.0001) {
+                if (lastSweepCharIdx != -1) {
+                    lastSweepCharIdx = -1;
+                    runSung.Text = "";
+                    runEdge.Text = "";
+                    runUnsung.Text = currentLineRawText;
+                }
+                return;
+            }
+            if (f >= 0.9999) {
+                if (lastSweepCharIdx != len) {
+                    lastSweepCharIdx = len;
+                    runSung.Text = currentLineRawText;
+                    runEdge.Text = "";
+                    runUnsung.Text = "";
+                }
+                return;
+            }
+            double exact = f * len;
+            int idx = Math.Min(len - 1, (int)exact);
+            double sub = exact - idx;
+            if (idx != lastSweepCharIdx) {
+                lastSweepCharIdx = idx;
+                runSung.Text = idx > 0 ? currentLineRawText.Substring(0, idx) : "";
+                runEdge.Text = currentLineRawText.Substring(idx, 1);
+                runUnsung.Text = (idx + 1 < len) ? currentLineRawText.Substring(idx + 1) : "";
+            }
+            // Smoothly blend the single active character from pure white (#F8FAFC) -> glowing cyan (#38EFFF)
+            byte r = (byte)(248 + (56 - 248) * sub);
+            byte g = (byte)(250 + (239 - 250) * sub);
+            byte b = (byte)(252 + (255 - 252) * sub);
+            brEdgeChar.Color = Color.FromRgb(r, g, b);
+        }
+
         void AnimateLyricAdvance() {
             var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
             var slide = new DoubleAnimation(14.0, 0.0, TimeSpan.FromMilliseconds(185)) { EasingFunction = ease };
@@ -977,13 +1028,13 @@ namespace SyncBeat {
                 if (lastRenderedLineIdx != -1) {
                     lastRenderedLineIdx = -1;
                     SetLyricSlot(lblPrev1, "");
-                    lblCurrLine.Text = currentLyrics.Title;
+                    SetCurrentLineText(currentLyrics.Title);
                     SetLyricSlot(lblNext1, lines.Count > 0 ? lines[0].Text : "");
                     SetLyricSlot(lblNext2, lines.Count > 1 ? lines[1].Text : "");
                     SetLyricSlot(lblNext3, lines.Count > 2 ? lines[2].Text : "");
                     SetLyricSlot(lblNext4, lines.Count > 3 ? lines[3].Text : "");
                 }
-                sweepStopA.Offset = 0.0; sweepStopB.Offset = 0.02;
+                UpdateKaraokeSweep(0.0);
                 return;
             }
 
@@ -1017,7 +1068,7 @@ namespace SyncBeat {
                 bool animate = (lastRenderedLineIdx >= -1 && activeIdx == lastRenderedLineIdx + 1);
                 lastRenderedLineIdx = activeIdx;
                 SetLyricSlot(lblPrev1, (activeIdx > 0) ? lines[activeIdx - 1].Text : "");
-                lblCurrLine.Text = lines[activeIdx].Text;
+                SetCurrentLineText(lines[activeIdx].Text);
                 SetLyricSlot(lblNext1, (activeIdx + 1 < lines.Count) ? lines[activeIdx + 1].Text : "");
                 SetLyricSlot(lblNext2, (activeIdx + 2 < lines.Count) ? lines[activeIdx + 2].Text : "");
                 SetLyricSlot(lblNext3, (activeIdx + 3 < lines.Count) ? lines[activeIdx + 3].Text : "");
@@ -1025,7 +1076,7 @@ namespace SyncBeat {
                 if (animate) AnimateLyricAdvance();
             }
 
-            // 8. Word-by-Word YRC / Line Karaoke Sweep
+            // 8. Multi-Line Safe Word-by-Word YRC / Line Karaoke Sweep
             var cur = lines[activeIdx];
             double frac = 0.0;
             if (cur.Words != null && cur.Words.Count > 0 && cur.Text.Length > 0) {
@@ -1041,8 +1092,7 @@ namespace SyncBeat {
                 double dur = Math.Max(0.4, Math.Min(8.0, cur.EndSec - cur.StartSec));
                 frac = Math.Max(0.0, Math.Min(1.0, (displaySec - cur.StartSec) / dur));
             }
-            sweepStopA.Offset = frac;
-            sweepStopB.Offset = Math.Min(1.0, frac + 0.03);
+            UpdateKaraokeSweep(frac);
         }
 
         void ApplyLoadedLyricsDocument(LyricsDocument doc) {

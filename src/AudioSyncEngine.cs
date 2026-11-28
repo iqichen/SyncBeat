@@ -629,6 +629,7 @@ namespace SyncBeat {
         long qqSongStartFrame = 0;
         double qqSongStartWallTime = 0;
         double qqLastWallTime = 0, phLastWallTime = 0;
+        volatile bool smtcClockActive = false;
         FeatureStream qqFeature, phFeature;
 
         // Live 60fps high-res spectrum buffer fed directly from TV output audio (72 real FFT bins)
@@ -754,6 +755,7 @@ namespace SyncBeat {
 
         public void SyncToExternalTime(double mediaPosSec, bool isPlaying) {
             if (mediaPosSec < 0.0 || double.IsNaN(mediaPosSec) || double.IsInfinity(mediaPosSec)) return;
+            smtcClockActive = true;
             lock (playLock) {
                 long wf = Interlocked.Read(ref qqWriteFrames);
                 long expectedStart = wf - (long)Math.Round(mediaPosSec * SR);
@@ -797,8 +799,10 @@ namespace SyncBeat {
                 if ((outSource == 1 || manualMode == 1) && playActive && gainCurrent > 0.05f) {
                     songSec = Math.Max(0.0, (playReadFrame - qqSongStartFrame) / (double)SR + nudge);
                     playing = true;
-                } else if (qqLastWallTime > 0 && sw != null && (sw.Elapsed.TotalSeconds - qqLastWallTime) < 0.25 && qqFeature != null && qqFeature.RecentRms >= ACTIVE_RMS_THRES) {
-                    songSec = Math.Max(0.0, (wf - qqSongStartFrame) / (double)SR + nudge);
+                } else if (qqSongStartWallTime > 0.0 || smtcClockActive) {
+                    // Hold exact offset from QQ Music's paused position (never snap back to 00:00 on pause!)
+                    long holdFrame = (activeDelaySec > 0.01) ? (wf - (long)Math.Round(activeDelaySec * SR)) : wf;
+                    songSec = Math.Max(0.0, (holdFrame - qqSongStartFrame) / (double)SR + nudge);
                 }
             }
             return new EngineSnapshot {
@@ -1103,9 +1107,9 @@ namespace SyncBeat {
                                             float m = 0.5f * (l + r); monoTmp[i] = m;
                                             if (Math.Abs(m) > peak) peak = Math.Abs(m);
                                         }
-                                        // Detect fresh song start (even after brief 0.6s gap between songs)
+                                        // Detect fresh song start ONLY when SMTC is unavailable (never reset mid-song pause!)
                                         if (peak >= ACTIVE_RMS_THRES * 0.5f) {
-                                            if (qqWasSilent && (nowSec - qqSilentSince) > 0.6) {
+                                            if (!smtcClockActive && qqWasSilent && (nowSec - qqSilentSince) > 2.5) {
                                                 lock (playLock) { qqSongStartFrame = wf; qqSongStartWallTime = nowSec; }
                                             }
                                             qqWasSilent = false;
